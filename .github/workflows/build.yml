@@ -4,17 +4,17 @@ on:
     branches: [main]
     paths:
       - "src/**"
-      - "*.sln"
+      - "tests/**"
       - ".github/workflows/build.yml"
   pull_request:
     paths:
       - "src/**"
-      - "*.sln"
+      - "tests/**"
       - ".github/workflows/build.yml"
 permissions:
   contents: read
 jobs:
-  build:
+  build-and-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,6 +22,8 @@ jobs:
         with:
           dotnet-version: "10.0.x"
       - name: Restore
-        run: dotnet restore src/ServiceApp.WebPortal.Api/ServiceApp.WebPortal.Api.csproj
+        run: dotnet restore tests/ServiceApp.WebPortal.Api.Tests/ServiceApp.WebPortal.Api.Tests.csproj
       - name: Build
-        run: dotnet build src/ServiceApp.WebPortal.Api/ServiceApp.WebPortal.Api.csproj --configuration Release --no-restore
+        run: dotnet build tests/ServiceApp.WebPortal.Api.Tests/ServiceApp.WebPortal.Api.Tests.csproj --configuration Release --no-restore
+      - name: Test
+        run: dotnet test tests/ServiceApp.WebPortal.Api.Tests/ServiceApp.WebPortal.Api.Tests.csproj --configuration Release --no-build
