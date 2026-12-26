@@ -33,3 +33,5 @@ app.MapGet("/health/live", () => Results.Ok(new
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 
 app.Run();
+
+public partial class Program { }
