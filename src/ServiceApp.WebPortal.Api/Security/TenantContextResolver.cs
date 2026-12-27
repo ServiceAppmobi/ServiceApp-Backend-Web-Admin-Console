@@ -29,8 +29,8 @@ public sealed class TenantContextResolver(ITenantMembershipResolver membershipRe
             return null;
         }
 
-        var subject = principal.FindFirstValue("sub")
-            ?? principal.FindFirstValue(ClaimTypes.NameIdentifier);
+        var subject = principal.FindFirst("sub")?.Value
+            ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
         if (string.IsNullOrWhiteSpace(subject))
         {
