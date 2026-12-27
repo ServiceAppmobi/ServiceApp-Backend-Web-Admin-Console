@@ -21,7 +21,6 @@ builder.Services.AddHealthChecks();
 
 var app = builder.Build();
 
-app.UseHttpsRedirection();
 app.UseCors("WebsiteAndPortal");
 
 app.MapGet("/health/live", () => Results.Ok(new
