@@ -11,7 +11,7 @@ public sealed class HealthEndpointTests : IClassFixture<WebApplicationFactory<Pr
     {
         _client = factory.CreateClient(new WebApplicationFactoryClientOptions
         {
-            BaseAddress = new Uri("https://localhost")
+            BaseAddress = new Uri("https://serviceapp.mobi")
         });
     }
 
