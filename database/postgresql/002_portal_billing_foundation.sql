@@ -180,10 +180,14 @@ CREATE POLICY billing_period_closes_tenant_isolation ON portal.billing_period_cl
     USING (tenant_id = NULLIF(current_setting('portal.tenant_id', true), '')::uuid)
     WITH CHECK (tenant_id = NULLIF(current_setting('portal.tenant_id', true), '')::uuid);
 
--- Webhook inbox is internal-only. No tenant-facing RLS policy is created.
--- Grant worker access out-of-band to a dedicated non-owner role; do not expose this table to Portal users.
+-- Webhook inbox is internal-only. Only the separately provisioned worker DB role may access it.
+-- Provision this role out-of-band; do not grant it to the Portal/API runtime role.
 ALTER TABLE portal.stripe_webhook_inbox ENABLE ROW LEVEL SECURITY;
 ALTER TABLE portal.stripe_webhook_inbox FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS stripe_webhook_worker_only ON portal.stripe_webhook_inbox;
+CREATE POLICY stripe_webhook_worker_only ON portal.stripe_webhook_inbox
+    USING (current_user = 'portal_billing_worker')
+    WITH CHECK (current_user = 'portal_billing_worker');
 
 COMMENT ON TABLE portal.billing_profiles IS
     'One commercial billing profile per community/HOA tenant. Country, currency, package and quantity are server-resolved.';
@@ -202,5 +206,5 @@ COMMENT ON TABLE portal.stripe_webhook_inbox IS
 -- 3. Application roles must not own these tables and must not have BYPASSRLS.
 -- 4. Set portal.tenant_id transaction-locally only after server-side tenant authorization.
 -- 5. A separate restricted worker role must process stripe_webhook_inbox; do not grant tenant-facing access.
--- 6. Do not send Stripe meter events until the usage ledger transaction is committed and reconciled.
+-- 6. Provision a dedicated non-owner role named portal_billing_worker and grant only the required inbox privileges; do not grant it to the Portal/API runtime role.\n-- 7. Do not send Stripe meter events until the usage ledger transaction is committed and reconciled.
 COMMIT;
