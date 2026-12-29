@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text.Json;
 
@@ -15,6 +14,7 @@ public sealed record PortalStripeCatalogItem(
     long MinimumAmountMinor,
     string UnitPriceId,
     long UnitAmountMinor,
+    string TaxBehavior,
     string Interval);
 
 public sealed record PortalStripeQuoteRequest(string CountryCode, string PackageCode, int UnitCount);
@@ -32,7 +32,7 @@ public sealed record PortalStripeQuote(
     decimal DiscountRate,
     long DiscountAmountMinor,
     long NetAmountMinor,
-    bool TaxExclusive,
+    string TaxBehavior,
     string CatalogVersion);
 
 /// <summary>
@@ -117,8 +117,6 @@ public sealed class PortalStripeCatalogService(HttpClient http, IConfiguration c
             var unit = group.FirstOrDefault(p =>
                 (ReadString(p, "lookup_key") ?? "").Contains("_per_unit", StringComparison.Ordinal));
 
-            // Localized non-Brazil products use one recurring per-unit Price.
-            // Brazil keeps its existing minimum + per-unit pair unchanged.
             if (unit.ValueKind == JsonValueKind.Undefined)
                 unit = group.FirstOrDefault(p =>
                     !((ReadString(p, "lookup_key") ?? "").Contains("_minimum", StringComparison.Ordinal)));
@@ -126,12 +124,19 @@ public sealed class PortalStripeCatalogService(HttpClient http, IConfiguration c
             if (unit.ValueKind != JsonValueKind.Object)
                 continue;
 
+            var unitTax = ReadString(unit, "tax_behavior") ?? "unspecified";
+            var minimumTax = minimum.ValueKind == JsonValueKind.Object
+                ? ReadString(minimum, "tax_behavior") ?? "unspecified"
+                : unitTax;
+            var taxBehavior = minimumTax == unitTax ? unitTax : "mixed";
+
             catalog.Add(new PortalStripeCatalogItem(
                 country, countryName, flag, currency, plan, CatalogVersion,
                 minimum.ValueKind == JsonValueKind.Object ? ReadString(minimum, "id") : null,
                 minimum.ValueKind == JsonValueKind.Object ? ReadLong(minimum, "unit_amount") : 0,
                 ReadString(unit, "id")!,
                 ReadLong(unit, "unit_amount"),
+                taxBehavior,
                 "month"));
         }
 
@@ -163,7 +168,7 @@ public sealed class PortalStripeCatalogService(HttpClient http, IConfiguration c
         return new PortalStripeQuote(
             item.CountryCode, item.CurrencyCode, item.CountryName, item.CountryFlag,
             item.PackageCode, request.UnitCount, item.MinimumPriceId, item.UnitPriceId,
-            gross, rate, discount, gross - discount, true, item.CatalogVersion);
+            gross, rate, discount, gross - discount, item.TaxBehavior, item.CatalogVersion);
     }
 
     private static bool IsMonthlyRecurring(JsonElement price) =>
