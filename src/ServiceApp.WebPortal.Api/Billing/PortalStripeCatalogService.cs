@@ -41,15 +41,19 @@ public sealed record PortalStripeQuote(
 /// </summary>
 public sealed class PortalStripeCatalogService(HttpClient http, IConfiguration configuration)
 {
+    private const string ExpectedAccountId = "acct_1Kr8f3FIDTk8pH4C";
     private const string ProductFamily = "portal_manager_subscription";
     private const string CatalogVersion = "stripe-live";
     private readonly string _secretKey =
         configuration["Stripe:SecretKey"] ??
         configuration["STRIPE_SECRET_KEY"] ??
         throw new InvalidOperationException("Stripe secret key is not configured for the Portal API.");
+    private readonly SemaphoreSlim _accountGate = new(1, 1);
+    private bool _accountVerified;
 
     public async Task<IReadOnlyList<PortalStripeCatalogItem>> GetCatalogAsync(CancellationToken cancellationToken = default)
     {
+        await EnsureHexagonAccountAsync(cancellationToken);
         var prices = new List<JsonElement>();
         string? cursor = null;
 
@@ -169,6 +173,30 @@ public sealed class PortalStripeCatalogService(HttpClient http, IConfiguration c
             item.CountryCode, item.CurrencyCode, item.CountryName, item.CountryFlag,
             item.PackageCode, request.UnitCount, item.MinimumPriceId, item.UnitPriceId,
             gross, rate, discount, gross - discount, item.TaxBehavior, item.CatalogVersion);
+    }
+
+    private async Task EnsureHexagonAccountAsync(CancellationToken cancellationToken)
+    {
+        if (_accountVerified) return;
+        await _accountGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (_accountVerified) return;
+            using var request = new HttpRequestMessage(HttpMethod.Get, "v1/account");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _secretKey);
+            using var response = await http.SendAsync(request, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                throw new HttpRequestException("Stripe account identity could not be verified.", null, response.StatusCode);
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            var actualAccountId = ReadString(document.RootElement, "id");
+            if (!string.Equals(actualAccountId, ExpectedAccountId, StringComparison.Ordinal))
+                throw new InvalidOperationException("Configured Stripe key does not belong to the approved Hexagon DSD account.");
+            _accountVerified = true;
+        }
+        finally
+        {
+            _accountGate.Release();
+        }
     }
 
     private static bool IsMonthlyRecurring(JsonElement price) =>
