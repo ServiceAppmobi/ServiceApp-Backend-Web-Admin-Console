@@ -16,7 +16,9 @@ A read-only inspection was performed against the Hexagon DSD live Stripe account
 - Existing recurring plan and communication-package prices are `licensed`, not `metered`.
 - Product tax codes are null and the inspected prices have `tax_behavior=unspecified`.
 - No archive-storage overage product/price was found in the inspected catalog.
-- No production tax configuration or country tax registration has yet been verified.
+- Stripe Tax settings are active. The account default is `tax_behavior=inferred_by_currency` and default tax code `txcd_10103000`; the head-office address is in Ireland.
+- The only active live tax registrations returned are two Ireland registrations (standard scheme: inbound goods and small seller). No registrations for the proposed Americas markets were returned.
+- Therefore the account-level tax setup is active, but it does not establish that Hexagon is registered or ready to collect tax in each Portal target country.
 
 These findings describe Stripe records only. They do not prove that no application code references a price ID or lookup key. Before any catalog changes, search the Portal backend and deployment configuration for all existing product IDs, price IDs and lookup keys.
 
@@ -145,9 +147,11 @@ Do not create meters until event names, customer mapping, aggregation formula, u
 
 ### Tax
 
-- No tax behavior is approved by this specification.
-- Verify Hexagon DSD tax settings, registrations and legal obligations for each enabled country before activating local prices.
-- Set an explicit tax code and tax behavior for every product/price. Do not leave customer-facing prices dependent on an unknown account default.
+- The live Stripe Tax settings object is active. Its account defaults are `tax_behavior=inferred_by_currency` and `tax_code=txcd_10103000`. The registered head office is in Ireland.
+- Two active Ireland registrations were returned: standard / inbound goods and standard / small seller. No registrations for the proposed Americas launch countries were returned.
+- The default tax code is an account default, not proof that it is the correct tax classification for every Portal service. Confirm the correct SaaS/service tax code with the tax adviser before relying on it.
+- Confirm the actual tax registration position for each target country before enabling local sales. Stripe records a registration; it does not register Hexagon with a tax authority.
+- Set an explicit tax behavior and correct product tax code for each localized product/price, unless a deliberate account default is approved for that jurisdiction. Prices currently have `tax_behavior=unspecified`; do not assume the account setting automatically resolves all cases.
 - Decide separately whether each country price is tax-inclusive or tax-exclusive and make checkout, invoice and Portal display consistent.
 - Enable automatic tax only after customer address collection, tax registrations and supported-country configuration are verified. Stripe tax calculation is not a substitute for registration or filing obligations.
 - Do not copy the tax code from unrelated legacy EUR products.
