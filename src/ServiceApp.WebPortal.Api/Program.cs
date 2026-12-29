@@ -20,7 +20,10 @@ builder.Services.AddCors(options =>
 });
 
 builder.Services.AddHealthChecks();
-builder.Services.AddHttpClient<PortalStripeCatalogService>();
+builder.Services.AddHttpClient<PortalStripeCatalogService>(client =>
+{
+    client.BaseAddress = new Uri("https://api.stripe.com/");
+});
 
 var app = builder.Build();
 
