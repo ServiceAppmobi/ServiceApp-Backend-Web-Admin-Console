@@ -34,45 +34,47 @@ app.MapGet("/health/live", () => Results.Ok(new
 
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 
-var catalogHandler = async (PortalStripeCatalogService catalog, CancellationToken ct) =>
-{
-    try
+Func<PortalStripeCatalogService, CancellationToken, Task<IResult>> catalogHandler =
+    async (catalog, ct) =>
     {
-        return Results.Ok(new { source = "stripe_live", prices = await catalog.GetCatalogAsync(ct) });
-    }
-    catch (InvalidOperationException)
-    {
-        return Results.Problem("Portal billing is not configured.", statusCode: StatusCodes.Status503ServiceUnavailable);
-    }
-    catch (HttpRequestException)
-    {
-        return Results.Problem("The live Stripe catalogue is temporarily unavailable.", statusCode: StatusCodes.Status502BadGateway);
-    }
-};
+        try
+        {
+            return Results.Ok(new { source = "stripe_live", prices = await catalog.GetCatalogAsync(ct) });
+        }
+        catch (InvalidOperationException)
+        {
+            return Results.Problem("Portal billing is not configured.", statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (HttpRequestException)
+        {
+            return Results.Problem("The live Stripe catalogue is temporarily unavailable.", statusCode: StatusCodes.Status502BadGateway);
+        }
+    };
 
-var quoteHandler = async (PortalStripeQuoteRequest request, PortalStripeCatalogService catalog, CancellationToken ct) =>
-{
-    try
+Func<PortalStripeQuoteRequest, PortalStripeCatalogService, CancellationToken, Task<IResult>> quoteHandler =
+    async (request, catalog, ct) =>
     {
-        return Results.Ok(await catalog.QuoteAsync(request, ct));
-    }
-    catch (ArgumentException ex)
-    {
-        return Results.BadRequest(new { error = ex.Message });
-    }
-    catch (KeyNotFoundException)
-    {
-        return Results.NotFound(new { error = "No active Stripe price was found for this country and package." });
-    }
-    catch (InvalidOperationException)
-    {
-        return Results.Problem("Portal billing is not configured.", statusCode: StatusCodes.Status503ServiceUnavailable);
-    }
-    catch (HttpRequestException)
-    {
-        return Results.Problem("The live Stripe catalogue is temporarily unavailable.", statusCode: StatusCodes.Status502BadGateway);
-    }
-};
+        try
+        {
+            return Results.Ok(await catalog.QuoteAsync(request, ct));
+        }
+        catch (ArgumentException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+        catch (KeyNotFoundException)
+        {
+            return Results.NotFound(new { error = "No active Stripe price was found for this country and package." });
+        }
+        catch (InvalidOperationException)
+        {
+            return Results.Problem("Portal billing is not configured.", statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (HttpRequestException)
+        {
+            return Results.Problem("The live Stripe catalogue is temporarily unavailable.", statusCode: StatusCodes.Status502BadGateway);
+        }
+    };
 
 // Read-only pricing data is safe to expose; Stripe credentials stay server-side.
 // Both paths are mapped because the current CloudFront architecture forwards /api/*.
