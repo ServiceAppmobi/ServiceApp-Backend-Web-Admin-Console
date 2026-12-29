@@ -13,7 +13,7 @@ The current CloudFront configuration sends `/api/*` to Lightsail instance `servi
 - Do not create a second database until existing data ownership and the Portal data model are inspected. The Portal must have a logically isolated schema/database and credentials unavailable to mobile workloads.
 
 ## Legal entity and payment boundary
-All Website/Property Manager commercial transactions belong to Hexagon Digital Services Delivery Ltd (Hexagon DSD). Only the Hexagon DSD Stripe account may be used. The currently connected Stripe account is SERVICEAPP S.L.; it is not authorized for this product. No Stripe object creation or payment operation is allowed until Hexagon DSD is available and verified.
+All Website/Property Manager commercial transactions belong to Hexagon Digital Services Delivery Ltd (Hexagon DSD). Only the Hexagon DSD Stripe account may be used. The Hexagon DSD live account has now been connected and verified for read access in ChatGPT (Stripe account `acct_1Kr8f3FIDTk8pH4C`). The separate SERVICEAPP S.L. Stripe account is not authorized for this product. Production Stripe writes, customer billing and payment operations remain gated on approved localized pricing, tax configuration, application integration and explicit production-readiness approval.
 
 ## Functional modules (planned)
 1. Identity, organizations, properties, units, memberships and roles.
