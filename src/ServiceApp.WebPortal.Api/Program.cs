@@ -34,8 +34,7 @@ app.MapGet("/health/live", () => Results.Ok(new
 
 app.MapHealthChecks("/health/ready").AllowAnonymous();
 
-// Public, read-only catalogue data only. Stripe credentials remain server-side.
-app.MapGet("/billing/catalog", async (PortalStripeCatalogService catalog, CancellationToken ct) =>
+var catalogHandler = async (PortalStripeCatalogService catalog, CancellationToken ct) =>
 {
     try
     {
@@ -49,9 +48,9 @@ app.MapGet("/billing/catalog", async (PortalStripeCatalogService catalog, Cancel
     {
         return Results.Problem("The live Stripe catalogue is temporarily unavailable.", statusCode: StatusCodes.Status502BadGateway);
     }
-}).AllowAnonymous();
+};
 
-app.MapPost("/billing/quote", async (PortalStripeQuoteRequest request, PortalStripeCatalogService catalog, CancellationToken ct) =>
+var quoteHandler = async (PortalStripeQuoteRequest request, PortalStripeCatalogService catalog, CancellationToken ct) =>
 {
     try
     {
@@ -73,7 +72,14 @@ app.MapPost("/billing/quote", async (PortalStripeQuoteRequest request, PortalStr
     {
         return Results.Problem("The live Stripe catalogue is temporarily unavailable.", statusCode: StatusCodes.Status502BadGateway);
     }
-}).AllowAnonymous();
+};
+
+// Read-only pricing data is safe to expose; Stripe credentials stay server-side.
+// Both paths are mapped because the current CloudFront architecture forwards /api/*.
+app.MapGet("/billing/catalog", catalogHandler).AllowAnonymous();
+app.MapGet("/api/billing/catalog", catalogHandler).AllowAnonymous();
+app.MapPost("/billing/quote", quoteHandler).AllowAnonymous();
+app.MapPost("/api/billing/quote", quoteHandler).AllowAnonymous();
 
 app.Run();
 
