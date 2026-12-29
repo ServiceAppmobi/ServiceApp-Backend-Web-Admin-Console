@@ -47,7 +47,7 @@ public sealed class PortalStripeCatalogService(HttpClient http, IConfiguration c
     private readonly string _secretKey =
         configuration["Stripe:SecretKey"] ??
         configuration["STRIPE_SECRET_KEY"] ??
-        throw new InvalidOperationException("Stripe secret key is not configured for the Portal API.");
+        string.Empty;
     private readonly SemaphoreSlim _accountGate = new(1, 1);
     private bool _accountVerified;
 
@@ -177,6 +177,8 @@ public sealed class PortalStripeCatalogService(HttpClient http, IConfiguration c
 
     private async Task EnsureHexagonAccountAsync(CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(_secretKey))
+            throw new InvalidOperationException("Stripe secret key is not configured for the Portal API.");
         if (_accountVerified) return;
         await _accountGate.WaitAsync(cancellationToken);
         try
