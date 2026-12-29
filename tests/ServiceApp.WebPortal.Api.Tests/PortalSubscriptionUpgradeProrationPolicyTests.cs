@@ -46,16 +46,27 @@ public sealed class PortalSubscriptionUpgradeProrationPolicyTests
     }
 
     [Theory]
-    [InlineData(0, 100)]
     [InlineData(100, 100)]
     [InlineData(200, 100)]
-    public void Rejects_non_upgrade_amounts(decimal current, decimal target)
+    public void Rejects_equal_or_lower_target_amounts(decimal current, decimal target)
     {
         var start = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
         var end = new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
         Assert.Throws<ArgumentException>(() =>
             _policy.Calculate("eur", current, target, start, end, start.AddDays(1)));
+    }
+
+    [Fact]
+    public void Supports_upgrade_from_zero_monthly_amount_during_free_trial()
+    {
+        var start = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+        var end = new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var now = new DateTimeOffset(2026, 12, 16, 12, 0, 0, TimeSpan.Zero);
+
+        var quote = _policy.Calculate("eur", 0m, 100m, start, end, now);
+
+        Assert.Equal(50m, quote.ProratedDifference);
     }
 
     [Fact]
