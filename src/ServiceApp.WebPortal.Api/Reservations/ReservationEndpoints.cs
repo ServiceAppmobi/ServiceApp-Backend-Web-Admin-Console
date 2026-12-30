@@ -372,6 +372,47 @@ public static class ReservationEndpoints
             }
         });
 
+        group.MapPatch("/reservations/{reservationId:guid}", async (
+            Guid tenantId, Guid reservationId, RescheduleReservationRequest request,
+            ClaimsPrincipal principal, TenantContextResolver tenantContext,
+            ICrmContactIdentityLinkResolver identityLinks,
+            PortalReservationStore store, CancellationToken ct) =>
+        {
+            var subject = principal.FindFirst("sub")?.Value;
+            if (string.IsNullOrWhiteSpace(subject) ||
+                !await IsManagerAsync(principal, tenantId, tenantContext, ct))
+                return Results.Forbid();
+            try
+            {
+                var contactId = await identityLinks.ResolveActiveCrmContactIdAsync(subject, ct);
+                if (contactId is null || contactId == Guid.Empty)
+                    return Results.Forbid();
+                await store.RescheduleReservationAsync(
+                    tenantId, reservationId, subject, contactId.Value, request, ct);
+                return Results.Ok(new { reservationId, status = "requested", updated = true });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (KeyNotFoundException)
+            {
+                return Results.NotFound(new { error = "Reservation or resource was not found." });
+            }
+            catch (PortalReservationStoreUnavailableException)
+            {
+                return DatabaseUnavailable();
+            }
+            catch (NpgsqlException)
+            {
+                return DatabaseUnavailable();
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Conflict(new { error = ex.Message });
+            }
+        });
+
         foreach (var action in new[] { "approve", "reject", "cancel", "complete" })
         {
             var capturedAction = action;
