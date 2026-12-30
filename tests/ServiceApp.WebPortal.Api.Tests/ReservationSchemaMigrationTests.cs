@@ -2,6 +2,7 @@ using Npgsql;
 
 namespace ServiceApp.WebPortal.Api.Tests;
 
+[Collection("PortalPostgres")]
 public sealed class ReservationSchemaMigrationTests
 {
     private static readonly string[] ReservationTables =
