@@ -82,6 +82,35 @@ public static class ReservationEndpoints
             }
         });
 
+        group.MapPatch("/reservation-modules/{moduleKey}/resources/{resourceId:guid}", async (
+            Guid tenantId, string moduleKey, Guid resourceId,
+            UpdateReservationResourceRequest request, ClaimsPrincipal principal,
+            TenantContextResolver tenantContext, PortalReservationStore store,
+            CancellationToken ct) =>
+        {
+            if (!ReservationModuleCatalog.TryGet(moduleKey, out _))
+                return Results.NotFound(new { error = "Reservation module was not found." });
+            if (!await IsManagerAsync(principal, tenantId, tenantContext, ct))
+                return Results.Forbid();
+            try
+            {
+                await store.UpdateResourceAsync(tenantId, resourceId, moduleKey, request, ct);
+                return Results.Ok(new { id = resourceId, moduleKey, request.Active });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (KeyNotFoundException)
+            {
+                return Results.NotFound(new { error = "Resource was not found in the selected module." });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Conflict(new { error = ex.Message });
+            }
+        });
+
         group.MapPut("/reservation-modules/{moduleKey}/settings", async (
             Guid tenantId, string moduleKey, UpdateReservationModuleSettingsRequest request,
             ClaimsPrincipal principal, TenantContextResolver tenantContext,
