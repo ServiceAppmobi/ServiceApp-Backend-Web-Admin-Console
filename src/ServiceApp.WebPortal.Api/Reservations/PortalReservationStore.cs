@@ -151,7 +151,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
     }
 
     public async Task<Guid> CreateResourceAsync(
-        Guid tenantId, string moduleKey, CreateReservationResourceRequest request, CancellationToken ct)
+        Guid tenantId, string moduleKey, CreateReservationResourceRequest request, string subject, CancellationToken ct)
     {
         if (!ReservationModuleCatalog.TryGet(moduleKey, out var module) || module is null)
             throw new ArgumentException("Unknown reservation module.");
@@ -257,7 +257,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
 
     public async Task UpdateResourceAsync(
         Guid tenantId, Guid resourceId, string moduleKey,
-        UpdateReservationResourceRequest request, CancellationToken ct)
+        UpdateReservationResourceRequest request, string subject, CancellationToken ct)
     {
         if (!ReservationModuleCatalog.TryGet(moduleKey, out var module) || module is null)
             throw new ArgumentException("Unknown reservation module.");
@@ -329,12 +329,15 @@ public sealed class PortalReservationStore(IConfiguration configuration)
             command.Parameters.AddWithValue("capacity", request.Capacity);
             await command.ExecuteNonQueryAsync(ct);
         }
+        await AddConfigurationAuditAsync(connection, transaction, tenantId,
+            tenantId, moduleKey, resourceId, subject, "resource_updated",
+            JsonSerializer.Serialize(new { request.Name, request.Capacity, request.Active }), ct);
         await transaction.CommitAsync(ct);
     }
 
     public async Task UpdateModuleSettingsAsync(
         Guid tenantId, Guid communityId, string moduleKey,
-        bool enabled, ReservationPolicy policy, CancellationToken ct)
+        bool enabled, ReservationPolicy policy, string subject, CancellationToken ct)
     {
         if (!ReservationModuleCatalog.TryGet(moduleKey, out var module) || module is null)
             throw new ArgumentException("Unknown reservation module.");
@@ -376,6 +379,11 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         command.Parameters.AddWithValue("approval", policy.RequiresApproval);
         command.Parameters.AddWithValue("hours", policy.OperatingHours?.GetRawText() ?? "{}");
         await command.ExecuteNonQueryAsync(ct);
+        await AddConfigurationAuditAsync(connection, transaction, tenantId,
+            communityId, moduleKey, null, subject, "module_settings_updated",
+            JsonSerializer.Serialize(new { enabled, policy.TimeZoneId, policy.BookingHorizonDays,
+                policy.MinimumLeadTimeMinutes, policy.CancellationDeadlineMinutes,
+                policy.RequiresApproval }), ct);
         await transaction.CommitAsync(ct);
     }
 
@@ -454,6 +462,9 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         var result = await command.ExecuteScalarAsync(ct);
         if (result is not Guid)
             throw new KeyNotFoundException("Active resource in the selected module was not found.");
+        await AddConfigurationAuditAsync(connection, transaction, tenantId,
+            communityId, moduleKey, request.ResourceId, subject, "availability_block_created",
+            JsonSerializer.Serialize(new { request.StartsAt, request.EndsAt, request.Reason }), ct);
         await transaction.CommitAsync(ct);
         return id;
     }
@@ -777,6 +788,31 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         return rows;
     }
 
+
+
+    private static async Task AddConfigurationAuditAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction,
+        Guid tenantId, Guid communityId, string moduleKey, Guid? resourceId,
+        string subject, string action, string detailsJson, CancellationToken ct)
+    {
+        const string sql = """
+            INSERT INTO portal.reservation_configuration_audit_events
+              (id, tenant_id, community_crm_id, module_key, resource_id,
+               actor_subject, action, details)
+            VALUES (@id, @tenant, @community, @module, @resource,
+                    @subject, @action, @details::jsonb)
+            """;
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        command.Parameters.AddWithValue("id", Guid.NewGuid());
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("community", communityId);
+        command.Parameters.AddWithValue("module", moduleKey);
+        command.Parameters.AddWithValue("resource", (object?)resourceId ?? DBNull.Value);
+        command.Parameters.AddWithValue("subject", subject);
+        command.Parameters.AddWithValue("action", action);
+        command.Parameters.AddWithValue("details", detailsJson);
+        await command.ExecuteNonQueryAsync(ct);
+    }
 
     private static void AddIntervalParameters(
         NpgsqlCommand command, Guid tenantId, Guid resourceId,
