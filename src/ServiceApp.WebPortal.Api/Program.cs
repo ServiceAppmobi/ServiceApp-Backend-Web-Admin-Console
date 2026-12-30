@@ -23,7 +23,6 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.AddHealthChecks();
 
 // Tenant access requires both an operator-verified Cognito-to-CRM identity
 // link and a live manager/board relationship in Dynamics CRM.
@@ -106,7 +105,15 @@ app.MapGet("/health/live", () => Results.Ok(new
     service = "serviceapp-website-portal-api"
 })).AllowAnonymous();
 
-app.MapHealthChecks("/health/ready").AllowAnonymous();
+app.MapGet("/health/ready", (IConfiguration configuration) =>
+{
+    var missing = PortalReadiness.GetMissingConfiguration(configuration);
+    return missing.Count == 0
+        ? Results.Ok(new { status = "ready", service = "serviceapp-website-portal-api" })
+        : Results.Json(
+            new { status = "not_ready", service = "serviceapp-website-portal-api", missingConfiguration = missing },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+}).AllowAnonymous();
 
 // Returns only the authenticated manager's CRM account IDs. The Cognito
 // subject is mapped server-side; no account IDs are accepted from the client.
