@@ -208,7 +208,9 @@ public static class ReservationEndpoints
                 var reservations = await store.GetReservationsAsync(
                     tenantId, tenantId, moduleKey, from, to, ct);
                 var resources = await store.GetResourcesAsync(tenantId, tenantId, moduleKey, ct);
-                return Results.Ok(new { tenantId, moduleKey, from, to, resources, reservations });
+                var blocks = await store.GetAvailabilityBlocksAsync(
+                    tenantId, tenantId, moduleKey, from, to, ct);
+                return Results.Ok(new { tenantId, moduleKey, from, to, resources, reservations, blocks });
             }
             catch (ArgumentException ex)
             {
