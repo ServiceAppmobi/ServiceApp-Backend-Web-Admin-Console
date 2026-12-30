@@ -675,7 +675,10 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         int occupied;
         await using (var command = new NpgsqlCommand(occupancySql, connection, transaction))
         {
-            AddIntervalParameters(command, tenantId, resourceId, request, buffer);
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("resource", resourceId);
+            command.Parameters.AddWithValue("start", request.StartsAt);
+            command.Parameters.AddWithValue("end", request.EndsAt);
             occupied = Convert.ToInt32(await command.ExecuteScalarAsync(ct));
         }
         if (occupied + request.PartySize > capacity)
@@ -853,7 +856,6 @@ public sealed class PortalReservationStore(IConfiguration configuration)
             command.Parameters.AddWithValue("reservation", reservationId);
             command.Parameters.AddWithValue("start", request.StartsAt);
             command.Parameters.AddWithValue("end", request.EndsAt);
-            command.Parameters.AddWithValue("buffer", buffer);
             occupied = Convert.ToInt32(await command.ExecuteScalarAsync(ct));
         }
         if (occupied + request.PartySize > capacity)
