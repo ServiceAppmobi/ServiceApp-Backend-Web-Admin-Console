@@ -38,13 +38,23 @@ public static class ReservationPolicyRules
             errors.Add("Operating hours must be supplied as a weekday schedule object.");
         else
         {
+            var seenDays = new HashSet<DayOfWeek>();
             foreach (var day in policy.OperatingHours.Value.EnumerateObject())
             {
-                if (!Enum.TryParse<DayOfWeek>(day.Name, true, out _) || day.Value.ValueKind != JsonValueKind.Array)
+                if (!Enum.TryParse<DayOfWeek>(day.Name, true, out var weekday) ||
+                    day.Value.ValueKind != JsonValueKind.Array)
                 {
                     errors.Add("Operating hours must use weekday names with arrays of time ranges.");
                     break;
                 }
+                if (!seenDays.Add(weekday))
+                {
+                    errors.Add("Operating hours cannot define the same weekday more than once.");
+                    break;
+                }
+
+                var ranges = new List<(TimeOnly Start, TimeOnly End)>();
+                var invalidRange = false;
                 foreach (var range in day.Value.EnumerateArray())
                 {
                     if (range.ValueKind != JsonValueKind.Object ||
@@ -57,9 +67,24 @@ public static class ReservationPolicyRules
                         endTime <= startTime)
                     {
                         errors.Add("Each operating-hours range must contain valid start/end times with end after start.");
+                        invalidRange = true;
+                        break;
+                    }
+                    ranges.Add((startTime, endTime));
+                }
+
+                if (invalidRange) break;
+                var orderedRanges = ranges.OrderBy(x => x.Start).ToArray();
+                for (var index = 1; index < orderedRanges.Length; index++)
+                {
+                    if (orderedRanges[index].Start < orderedRanges[index - 1].End)
+                    {
+                        errors.Add("Operating-hours ranges for a weekday cannot overlap.");
+                        invalidRange = true;
                         break;
                     }
                 }
+                if (invalidRange) break;
             }
         }
 
