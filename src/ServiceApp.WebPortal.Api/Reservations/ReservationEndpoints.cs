@@ -1,3 +1,4 @@
+using Npgsql;
 using System.Security.Claims;
 using ServiceApp.WebPortal.Api.Security;
 
@@ -27,6 +28,14 @@ public static class ReservationEndpoints
                     configured = await store.GetModulesAsync(tenantId, ct)
                 });
             }
+            catch (PortalReservationStoreUnavailableException)
+            {
+                return DatabaseUnavailable();
+            }
+            catch (NpgsqlException)
+            {
+                return DatabaseUnavailable();
+            }
             catch (InvalidOperationException)
             {
                 return DatabaseUnavailable();
@@ -45,6 +54,14 @@ public static class ReservationEndpoints
             try
             {
                 return Results.Ok(await store.GetResourcesAsync(tenantId, tenantId, moduleKey, ct));
+            }
+            catch (PortalReservationStoreUnavailableException)
+            {
+                return DatabaseUnavailable();
+            }
+            catch (NpgsqlException)
+            {
+                return DatabaseUnavailable();
             }
             catch (InvalidOperationException)
             {
@@ -79,6 +96,14 @@ public static class ReservationEndpoints
             {
                 return Results.BadRequest(new { error = ex.Message });
             }
+            catch (PortalReservationStoreUnavailableException)
+            {
+                return DatabaseUnavailable();
+            }
+            catch (NpgsqlException)
+            {
+                return DatabaseUnavailable();
+            }
             catch (InvalidOperationException)
             {
                 return DatabaseUnavailable();
@@ -111,6 +136,14 @@ public static class ReservationEndpoints
             {
                 return Results.NotFound(new { error = "Resource was not found in the selected module." });
             }
+            catch (PortalReservationStoreUnavailableException)
+            {
+                return DatabaseUnavailable();
+            }
+            catch (NpgsqlException)
+            {
+                return DatabaseUnavailable();
+            }
             catch (InvalidOperationException ex)
             {
                 return Results.Conflict(new { error = ex.Message });
@@ -138,6 +171,14 @@ public static class ReservationEndpoints
             catch (ArgumentException ex)
             {
                 return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (PortalReservationStoreUnavailableException)
+            {
+                return DatabaseUnavailable();
+            }
+            catch (NpgsqlException)
+            {
+                return DatabaseUnavailable();
             }
             catch (InvalidOperationException)
             {
@@ -172,6 +213,14 @@ public static class ReservationEndpoints
             {
                 return Results.NotFound(new { error = "Active resource in the selected module was not found." });
             }
+            catch (PortalReservationStoreUnavailableException)
+            {
+                return DatabaseUnavailable();
+            }
+            catch (NpgsqlException)
+            {
+                return DatabaseUnavailable();
+            }
             catch (InvalidOperationException)
             {
                 return DatabaseUnavailable();
@@ -197,6 +246,14 @@ public static class ReservationEndpoints
             catch (ArgumentException ex)
             {
                 return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (PortalReservationStoreUnavailableException)
+            {
+                return DatabaseUnavailable();
+            }
+            catch (NpgsqlException)
+            {
+                return DatabaseUnavailable();
             }
             catch (InvalidOperationException)
             {
@@ -226,6 +283,14 @@ public static class ReservationEndpoints
             catch (ArgumentException ex)
             {
                 return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (PortalReservationStoreUnavailableException)
+            {
+                return DatabaseUnavailable();
+            }
+            catch (NpgsqlException)
+            {
+                return DatabaseUnavailable();
             }
             catch (InvalidOperationException)
             {
@@ -261,6 +326,14 @@ public static class ReservationEndpoints
             catch (KeyNotFoundException)
             {
                 return Results.NotFound(new { error = "Reservation resource was not found." });
+            }
+            catch (PortalReservationStoreUnavailableException)
+            {
+                return DatabaseUnavailable();
+            }
+            catch (NpgsqlException)
+            {
+                return DatabaseUnavailable();
             }
             catch (InvalidOperationException ex)
             {
