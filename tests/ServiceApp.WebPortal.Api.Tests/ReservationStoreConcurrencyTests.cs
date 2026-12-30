@@ -129,22 +129,41 @@ public sealed class ReservationStoreConcurrencyTests
         }
         finally
         {
-            await using var cleanup = new NpgsqlCommand("""
-                DELETE FROM portal.reservation_configuration_audit_events
-                  WHERE tenant_id = @tenant AND resource_id = @resource;
+            await using (var cleanup = new NpgsqlCommand(
+                "DELETE FROM portal.reservation_configuration_audit_events WHERE tenant_id = @tenant AND resource_id = @resource",
+                connection))
+            {
+                cleanup.Parameters.AddWithValue("tenant", tenantId);
+                cleanup.Parameters.AddWithValue("resource", resourceId);
+                await cleanup.ExecuteNonQueryAsync();
+            }
+            await using (var cleanup = new NpgsqlCommand("""
                 DELETE FROM portal.reservation_audit_events
-                  WHERE tenant_id = @tenant
-                    AND reservation_id IN (SELECT id FROM portal.reservations WHERE tenant_id = @tenant AND resource_id = @resource);
-                DELETE FROM portal.reservations WHERE tenant_id = @tenant AND resource_id = @resource;
-                DELETE FROM portal.reservation_availability_blocks WHERE tenant_id = @tenant AND resource_id = @resource;
-                DELETE FROM portal.reservation_resource_policies WHERE tenant_id = @tenant AND resource_id = @resource;
-                DELETE FROM portal.reservation_resources WHERE tenant_id = @tenant AND id = @resource;
-                DELETE FROM portal.reservation_module_settings WHERE tenant_id = @tenant AND id = @module;
-                """, connection);
-            cleanup.Parameters.AddWithValue("tenant", tenantId);
-            cleanup.Parameters.AddWithValue("resource", resourceId);
-            cleanup.Parameters.AddWithValue("module", moduleId);
-            await cleanup.ExecuteNonQueryAsync();
+                WHERE tenant_id = @tenant
+                  AND reservation_id IN (
+                    SELECT id FROM portal.reservations
+                    WHERE tenant_id = @tenant AND resource_id = @resource)
+                """, connection))
+            {
+                cleanup.Parameters.AddWithValue("tenant", tenantId);
+                cleanup.Parameters.AddWithValue("resource", resourceId);
+                await cleanup.ExecuteNonQueryAsync();
+            }
+            foreach (var sql in new[]
+            {
+                "DELETE FROM portal.reservations WHERE tenant_id = @tenant AND resource_id = @resource",
+                "DELETE FROM portal.reservation_availability_blocks WHERE tenant_id = @tenant AND resource_id = @resource",
+                "DELETE FROM portal.reservation_resource_policies WHERE tenant_id = @tenant AND resource_id = @resource",
+                "DELETE FROM portal.reservation_resources WHERE tenant_id = @tenant AND id = @resource",
+                "DELETE FROM portal.reservation_module_settings WHERE tenant_id = @tenant AND id = @module"
+            })
+            {
+                await using var cleanup = new NpgsqlCommand(sql, connection);
+                cleanup.Parameters.AddWithValue("tenant", tenantId);
+                cleanup.Parameters.AddWithValue("resource", resourceId);
+                cleanup.Parameters.AddWithValue("module", moduleId);
+                await cleanup.ExecuteNonQueryAsync();
+            }
         }
     }
 
