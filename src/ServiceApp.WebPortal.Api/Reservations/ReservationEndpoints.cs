@@ -65,9 +65,12 @@ public static class ReservationEndpoints
             // A future multi-community tenant needs a separate CRM relationship resolver.
             if (request.CommunityId != tenantId)
                 return Results.Forbid();
+            var subject = principal.FindFirst("sub")?.Value;
+            if (string.IsNullOrWhiteSpace(subject))
+                return Results.Forbid();
             try
             {
-                var id = await store.CreateResourceAsync(tenantId, moduleKey, request, ct);
+                var id = await store.CreateResourceAsync(tenantId, moduleKey, request, subject, ct);
                 return Results.Created(
                     $"/api/v1/tenants/{tenantId}/reservation-modules/{moduleKey}/resources/{id}",
                     new { id, moduleKey, communityId = request.CommunityId });
@@ -92,9 +95,12 @@ public static class ReservationEndpoints
                 return Results.NotFound(new { error = "Reservation module was not found." });
             if (!await IsManagerAsync(principal, tenantId, tenantContext, ct))
                 return Results.Forbid();
+            var subject = principal.FindFirst("sub")?.Value;
+            if (string.IsNullOrWhiteSpace(subject))
+                return Results.Forbid();
             try
             {
-                await store.UpdateResourceAsync(tenantId, resourceId, moduleKey, request, ct);
+                await store.UpdateResourceAsync(tenantId, resourceId, moduleKey, request, subject, ct);
                 return Results.Ok(new { id = resourceId, moduleKey, request.Active });
             }
             catch (ArgumentException ex)
@@ -120,10 +126,13 @@ public static class ReservationEndpoints
                 return Results.NotFound(new { error = "Reservation module was not found." });
             if (!await IsManagerAsync(principal, tenantId, tenantContext, ct))
                 return Results.Forbid();
+            var subject = principal.FindFirst("sub")?.Value;
+            if (string.IsNullOrWhiteSpace(subject))
+                return Results.Forbid();
             try
             {
                 await store.UpdateModuleSettingsAsync(
-                    tenantId, tenantId, moduleKey, request.Enabled, request.Policy, ct);
+                    tenantId, tenantId, moduleKey, request.Enabled, request.Policy, subject, ct);
                 return Results.Ok(new { tenantId, moduleKey, enabled = request.Enabled });
             }
             catch (ArgumentException ex)
