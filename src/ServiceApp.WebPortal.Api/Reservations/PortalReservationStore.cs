@@ -886,7 +886,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         if (tenantId == Guid.Empty || reservationId == Guid.Empty || crmContactId == Guid.Empty ||
             string.IsNullOrWhiteSpace(subject) || subject.Length > 200 ||
             reason?.Length > 1000 ||
-            action is not ("approve" or "reject" or "cancel" or "complete"))
+            !ReservationLifecycleRules.IsSupportedAction(action))
             throw new ArgumentException("Reservation decision identity, action or reason is invalid.");
         reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
 
