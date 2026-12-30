@@ -25,6 +25,15 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddHealthChecks();
 
+// Tenant access requires both an operator-verified Cognito-to-CRM identity
+// link and a live manager/board relationship in Dynamics CRM.
+builder.Services.AddSingleton<ICrmContactIdentityLinkResolver, PostgresCrmContactIdentityLinkResolver>();
+builder.Services.AddSingleton<DynamicsCrmManagerMembershipQuery>();
+builder.Services.AddSingleton<IDynamicsCrmManagerMembershipCheck>(sp =>
+    sp.GetRequiredService<DynamicsCrmManagerMembershipQuery>());
+builder.Services.AddSingleton<ITenantMembershipResolver, DynamicsCrmTenantMembershipResolver>();
+builder.Services.AddSingleton<TenantContextResolver>();
+
 // Cognito access-token validation is configured independently from the legacy
 // same-origin Portal session. Missing/mismatched configuration fails closed:
 // no JWT can authenticate until a real Portal User Pool and app client are set.
