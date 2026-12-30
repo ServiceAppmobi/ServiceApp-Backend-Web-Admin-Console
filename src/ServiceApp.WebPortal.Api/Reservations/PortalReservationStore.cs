@@ -5,6 +5,12 @@ using NpgsqlTypes;
 
 namespace ServiceApp.WebPortal.Api.Reservations;
 
+public sealed class PortalReservationStoreUnavailableException : Exception
+{
+    public PortalReservationStoreUnavailableException()
+        : base("Portal reservation storage is not configured.") { }
+}
+
 public sealed record UpdateReservationResourceRequest(
     string Name, string? Description, int Capacity, bool Active, JsonElement? Attributes);
 
@@ -48,7 +54,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
     private async Task<NpgsqlConnection> OpenAsync(CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(ConnectionString))
-            throw new InvalidOperationException("Portal database is not configured.");
+            throw new PortalReservationStoreUnavailableException();
 
         var connection = new NpgsqlConnection(ConnectionString);
         await connection.OpenAsync(ct);
