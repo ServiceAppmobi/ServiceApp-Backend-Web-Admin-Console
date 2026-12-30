@@ -6,6 +6,7 @@ namespace ServiceApp.WebPortal.Api.Crm;
 
 public sealed record CountryPackageAvailability(
     string CountryCode,
+    string CountryName,
     bool Basic,
     bool Pro,
     bool Enterprise)
@@ -33,11 +34,12 @@ public sealed class CountryPackageEntitlementService(IConfiguration configuratio
         string.Empty;
 
     private readonly string _entityName =
-        configuration["DynamicsCrm:CountryEntityLogicalName"] ?? string.Empty;
+        configuration["DynamicsCrm:CountryEntityLogicalName"] ?? "new_panstwo";
 
     private readonly string _countryCodeAttribute =
-        configuration["DynamicsCrm:CountryCodeAttributeLogicalName"] ?? string.Empty;
+        configuration["DynamicsCrm:CountryCodeAttributeLogicalName"] ?? "new_kodpanstwa";
 
+    private const string CountryNameAttribute = "new_name";
     private const string BasicAttribute = "new_basic2";
     private const string ProAttribute = "new_profesional2";
     private const string EnterpriseAttribute = "new_enterprise2";
@@ -51,7 +53,7 @@ public sealed class CountryPackageEntitlementService(IConfiguration configuratio
             using var client = CreateClient();
             var query = new QueryExpression(_entityName)
             {
-                ColumnSet = new ColumnSet(_countryCodeAttribute, BasicAttribute, ProAttribute, EnterpriseAttribute),
+                ColumnSet = new ColumnSet(CountryNameAttribute, _countryCodeAttribute, BasicAttribute, ProAttribute, EnterpriseAttribute),
                 PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
             };
 
@@ -106,12 +108,13 @@ public sealed class CountryPackageEntitlementService(IConfiguration configuratio
         if (string.IsNullOrWhiteSpace(_connectionString))
             throw new InvalidOperationException("The existing MicrosoftDynamicsCRM / CRM_CONNECTION_STRING secret is not configured.");
         if (string.IsNullOrWhiteSpace(_entityName) || string.IsNullOrWhiteSpace(_countryCodeAttribute))
-            throw new InvalidOperationException("Configure DynamicsCrm:CountryEntityLogicalName and DynamicsCrm:CountryCodeAttributeLogicalName using the existing Country entity metadata.");
+            throw new InvalidOperationException("Country metadata defaults to new_panstwo / new_kodpanstwa; override only if the CRM schema differs.");
     }
 
     private static CountryPackageAvailability ReadAvailability(Entity entity, string countryCode) =>
         new(
             countryCode,
+            entity.GetAttributeValue<string>(CountryNameAttribute) ?? string.Empty,
             IsYes(entity, BasicAttribute),
             IsYes(entity, ProAttribute),
             IsYes(entity, EnterpriseAttribute));
