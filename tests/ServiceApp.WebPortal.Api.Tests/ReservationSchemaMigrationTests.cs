@@ -69,11 +69,15 @@ public sealed class ReservationSchemaMigrationTests
                 EXECUTE 'CREATE ROLE portal_reservation_runtime_test NOLOGIN NOBYPASSRLS';
               END IF;
             END
-            $do$;
-            GRANT USAGE ON SCHEMA portal TO portal_reservation_runtime_test;
-            GRANT SELECT ON ALL TABLES IN SCHEMA portal TO portal_reservation_runtime_test;
+            $do$
             """;
         await using (var command = new NpgsqlCommand(roleSetup, connection))
+            await command.ExecuteNonQueryAsync();
+        await using (var command = new NpgsqlCommand(
+            "GRANT USAGE ON SCHEMA portal TO portal_reservation_runtime_test", connection))
+            await command.ExecuteNonQueryAsync();
+        await using (var command = new NpgsqlCommand(
+            "GRANT SELECT ON ALL TABLES IN SCHEMA portal TO portal_reservation_runtime_test", connection))
             await command.ExecuteNonQueryAsync();
 
         var tenantId = Guid.Parse("a4f3d9b8-2c1e-4d6f-9a7b-8c5d4e3f2a10");
@@ -83,29 +87,48 @@ public sealed class ReservationSchemaMigrationTests
         var policyId = Guid.Parse("e8c703f2-6052-41a3-dbf4-20918c7d6e54");
 
         await using var transaction = await connection.BeginTransactionAsync();
-        const string seedSql = """
+        const string moduleSql = """
             INSERT INTO portal.reservation_module_settings
               (id, tenant_id, community_crm_id, module_key, is_enabled, time_zone_id,
                operating_hours, booking_horizon_days)
             VALUES (@module, @tenant, @community, 'work_room', true, 'Europe/Madrid',
-                    '{}'::jsonb, 30);
-            INSERT INTO portal.reservation_resources
-              (id, tenant_id, community_crm_id, module_settings_id, module_key,
-               name, capacity, is_exclusive)
-            VALUES (@resource, @tenant, @community, @module, 'work_room',
-                    'RLS test room', 4, false);
-            INSERT INTO portal.reservation_resource_policies
-              (id, tenant_id, resource_id, slot_duration_minutes,
-               maximum_reservation_minutes, maximum_party_size)
-            VALUES (@policy, @tenant, @resource, 30, 120, 4);
+                    '{}'::jsonb, 30)
             """;
-        await using (var command = new NpgsqlCommand(seedSql, connection, transaction))
+        await using (var command = new NpgsqlCommand(moduleSql, connection, transaction))
         {
             command.Parameters.AddWithValue("module", moduleId);
             command.Parameters.AddWithValue("tenant", tenantId);
             command.Parameters.AddWithValue("community", communityId);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        const string resourceSql = """
+            INSERT INTO portal.reservation_resources
+              (id, tenant_id, community_crm_id, module_settings_id, module_key,
+               name, capacity, is_exclusive)
+            VALUES (@resource, @tenant, @community, @module, 'work_room',
+                    'RLS test room', 4, false)
+            """;
+        await using (var command = new NpgsqlCommand(resourceSql, connection, transaction))
+        {
             command.Parameters.AddWithValue("resource", resourceId);
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("community", communityId);
+            command.Parameters.AddWithValue("module", moduleId);
+            await command.ExecuteNonQueryAsync();
+        }
+
+        const string policySql = """
+            INSERT INTO portal.reservation_resource_policies
+              (id, tenant_id, resource_id, slot_duration_minutes,
+               maximum_reservation_minutes, maximum_party_size)
+            VALUES (@policy, @tenant, @resource, 30, 120, 4)
+            """;
+        await using (var command = new NpgsqlCommand(policySql, connection, transaction))
+        {
             command.Parameters.AddWithValue("policy", policyId);
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("resource", resourceId);
             await command.ExecuteNonQueryAsync();
         }
 
