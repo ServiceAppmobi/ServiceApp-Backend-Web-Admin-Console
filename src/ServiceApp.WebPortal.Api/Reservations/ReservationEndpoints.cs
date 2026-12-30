@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using ServiceApp.WebPortal.Api.Security;
 
 namespace ServiceApp.WebPortal.Api.Reservations;
