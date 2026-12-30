@@ -18,7 +18,7 @@ public sealed class ManagerMembershipEndpointTests
     public async Task Membership_endpoint_requires_authentication()
     {
         await using var factory = new WebApplicationFactory<Program>();
-        using var client = factory.CreateClient();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://serviceapp.mobi") });
 
         using var response = await client.GetAsync("/api/v1/memberships");
 
@@ -31,7 +31,7 @@ public sealed class ManagerMembershipEndpointTests
         await using var factory = CreateAuthenticatedFactory(
             identityLinks: new FakeIdentityLinks(null),
             accountDirectory: new FakeAccountDirectory([]));
-        using var client = factory.CreateClient();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://serviceapp.mobi") });
 
         using var response = await client.GetAsync("/api/v1/memberships");
 
@@ -46,7 +46,7 @@ public sealed class ManagerMembershipEndpointTests
         var identityLinks = new FakeIdentityLinks(contactId);
         var directory = new FakeAccountDirectory([accountId]);
         await using var factory = CreateAuthenticatedFactory(identityLinks, directory);
-        using var client = factory.CreateClient();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://serviceapp.mobi") });
 
         using var response = await client.GetAsync("/api/v1/memberships");
 
@@ -67,7 +67,7 @@ public sealed class ManagerMembershipEndpointTests
             new FakeIdentityLinks(Guid.NewGuid()),
             new FakeAccountDirectory([]),
             new FakeTenantMembershipResolver(false));
-        using var client = factory.CreateClient();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://serviceapp.mobi") });
 
         using var response = await client.GetAsync($"/api/v1/tenants/{tenantId}/context");
 
@@ -83,7 +83,7 @@ public sealed class ManagerMembershipEndpointTests
             new FakeIdentityLinks(Guid.NewGuid()),
             new FakeAccountDirectory([]),
             membership);
-        using var client = factory.CreateClient();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://serviceapp.mobi") });
 
         using var response = await client.GetAsync($"/api/v1/tenants/{tenantId}/context");
 
