@@ -154,7 +154,14 @@ public sealed class DynamicsCrmManagerMembershipQueryTests
                 _ => CreatePage(false, null)));
     }
 
-    private static Entity CreateAccountRow(Guid id)\n    {\n        var entity = new Entity("account") { Id = id };\n        entity["accountid"] = id;\n        return entity;\n    }\n\n    private static EntityCollection CreatePage(bool moreRecords, string? pagingCookie, params Entity[] entities)
+    private static Entity CreateAccountRow(Guid id)
+    {
+        var entity = new Entity("account") { Id = id };
+        entity["accountid"] = id;
+        return entity;
+    }
+
+    private static EntityCollection CreatePage(bool moreRecords, string? pagingCookie, params Entity[] entities)
     {
         var page = new EntityCollection
         {
