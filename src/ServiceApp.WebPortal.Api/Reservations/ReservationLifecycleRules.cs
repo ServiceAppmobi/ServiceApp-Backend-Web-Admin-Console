@@ -2,6 +2,9 @@ namespace ServiceApp.WebPortal.Api.Reservations;
 
 public static class ReservationLifecycleRules
 {
+    public static bool IsSupportedAction(string? action) =>
+        action is "approve" or "reject" or "cancel" or "complete";
+
     private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> AllowedTransitions =
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
         {
