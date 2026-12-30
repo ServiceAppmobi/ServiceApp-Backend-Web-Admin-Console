@@ -33,6 +33,9 @@ public sealed record CreateReservationRequest(
 
 public sealed record ReservationDecisionRequest(string? Reason);
 
+public sealed record RescheduleReservationRequest(
+    DateTimeOffset StartsAt, DateTimeOffset EndsAt, int PartySize, string? Reason);
+
 public sealed record UpdateReservationModuleSettingsRequest(bool Enabled, ReservationPolicy Policy);
 
 public sealed record ReservationAvailabilityBlockRequest(
@@ -694,6 +697,152 @@ public sealed class PortalReservationStore(IConfiguration configuration)
             crmContactId, "created", null, status, null, ct);
         await transaction.CommitAsync(ct);
         return reservationId;
+    }
+
+
+    public async Task RescheduleReservationAsync(
+        Guid tenantId, Guid reservationId, string subject, Guid crmContactId,
+        RescheduleReservationRequest request, CancellationToken ct)
+    {
+        if (reservationId == Guid.Empty || string.IsNullOrWhiteSpace(subject) ||
+            subject.Length > 200 || crmContactId == Guid.Empty ||
+            request.EndsAt <= request.StartsAt || request.PartySize <= 0 ||
+            (request.Reason?.Length ?? 0) > 1000)
+            throw new ArgumentException("Reservation update payload is invalid.");
+
+        await using var connection = await OpenAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(
+            System.Data.IsolationLevel.Serializable, ct);
+        await SetTenantContextAsync(connection, transaction, tenantId, ct);
+
+        const string reservationSql = """
+            SELECT resource_id, status
+            FROM portal.reservations
+            WHERE tenant_id = @tenant AND id = @reservation
+            FOR UPDATE
+            """;
+        Guid resourceId;
+        string status;
+        await using (var command = new NpgsqlCommand(reservationSql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("reservation", reservationId);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct))
+                throw new KeyNotFoundException("Reservation was not found.");
+            resourceId = reader.GetGuid(0);
+            status = reader.GetString(1);
+        }
+        if (status != "requested")
+            throw new InvalidOperationException("Only a pending reservation can be edited.");
+
+        const string resourceSql = """
+            SELECT r.capacity, r.is_active, m.is_enabled, m.time_zone_id,
+                   m.booking_horizon_days, m.minimum_lead_time_minutes,
+                   p.slot_duration_minutes, p.maximum_reservation_minutes,
+                   p.turnover_buffer_minutes, p.maximum_party_size,
+                   m.operating_hours
+            FROM portal.reservation_resources r
+            JOIN portal.reservation_module_settings m
+              ON m.tenant_id = r.tenant_id AND m.id = r.module_settings_id
+            JOIN portal.reservation_resource_policies p
+              ON p.tenant_id = r.tenant_id AND p.resource_id = r.id
+            WHERE r.tenant_id = @tenant AND r.id = @resource
+            FOR UPDATE OF r
+            """;
+        int capacity, horizon, lead, slot, maxDuration, buffer, maxParty;
+        bool active, enabled;
+        string timezone, operatingHours;
+        await using (var command = new NpgsqlCommand(resourceSql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("resource", resourceId);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct))
+                throw new KeyNotFoundException("Reservation resource was not found.");
+            capacity = reader.GetInt32(0);
+            active = reader.GetBoolean(1);
+            enabled = reader.GetBoolean(2);
+            timezone = reader.GetString(3);
+            horizon = reader.GetInt32(4);
+            lead = reader.GetInt32(5);
+            slot = reader.GetInt32(6);
+            maxDuration = reader.GetInt32(7);
+            buffer = reader.GetInt32(8);
+            maxParty = reader.GetInt32(9);
+            operatingHours = reader.GetString(10);
+        }
+        if (!active || !enabled)
+            throw new InvalidOperationException("Disabled resource or module cannot be rescheduled.");
+        var durationMinutes = (request.EndsAt - request.StartsAt).TotalMinutes;
+        if (request.PartySize > maxParty || durationMinutes < slot ||
+            durationMinutes > maxDuration ||
+            Math.Abs(durationMinutes / slot - Math.Round(durationMinutes / slot)) > 0.000001)
+            throw new ArgumentException("Updated party size or duration violates the resource policy.");
+        var now = DateTimeOffset.UtcNow;
+        if (request.StartsAt < now.AddMinutes(lead) ||
+            request.StartsAt > now.AddDays(horizon) ||
+            !ReservationAvailabilityRules.IsWithinOperatingHours(
+                request.StartsAt, request.EndsAt, timezone, operatingHours))
+            throw new InvalidOperationException("Updated interval is outside the configured booking window or operating hours.");
+
+        const string blockSql = """
+            SELECT EXISTS (
+              SELECT 1 FROM portal.reservation_availability_blocks
+              WHERE tenant_id = @tenant AND resource_id = @resource
+                AND starts_at < @end + (@buffer * interval '1 minute')
+                AND ends_at > @start - (@buffer * interval '1 minute'))
+            """;
+        await using (var command = new NpgsqlCommand(blockSql, connection, transaction))
+        {
+            AddIntervalParameters(command, tenantId, resourceId,
+                new CreateReservationRequest(resourceId, request.StartsAt, request.EndsAt,
+                    request.PartySize, "reschedule-check", null), buffer);
+            if ((bool)(await command.ExecuteScalarAsync(ct) ?? false))
+                throw new InvalidOperationException("Resource is blocked during the updated interval.");
+        }
+
+        const string occupancySql = """
+            SELECT COALESCE(SUM(party_size), 0)
+            FROM portal.reservations
+            WHERE tenant_id = @tenant AND resource_id = @resource
+              AND id <> @reservation
+              AND status IN ('requested', 'confirmed')
+              AND starts_at < @end + (@buffer * interval '1 minute')
+              AND ends_at > @start - (@buffer * interval '1 minute')
+            """;
+        int occupied;
+        await using (var command = new NpgsqlCommand(occupancySql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("resource", resourceId);
+            command.Parameters.AddWithValue("reservation", reservationId);
+            command.Parameters.AddWithValue("start", request.StartsAt);
+            command.Parameters.AddWithValue("end", request.EndsAt);
+            command.Parameters.AddWithValue("buffer", buffer);
+            occupied = Convert.ToInt32(await command.ExecuteScalarAsync(ct));
+        }
+        if (occupied + request.PartySize > capacity)
+            throw new InvalidOperationException("The resource has insufficient availability for the updated interval.");
+
+        const string updateSql = """
+            UPDATE portal.reservations
+            SET starts_at = @start, ends_at = @end, party_size = @party,
+                updated_at = now()
+            WHERE tenant_id = @tenant AND id = @reservation
+            """;
+        await using (var command = new NpgsqlCommand(updateSql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("reservation", reservationId);
+            command.Parameters.AddWithValue("start", request.StartsAt);
+            command.Parameters.AddWithValue("end", request.EndsAt);
+            command.Parameters.AddWithValue("party", request.PartySize);
+            await command.ExecuteNonQueryAsync(ct);
+        }
+        await AddAuditAsync(connection, transaction, tenantId, reservationId, subject,
+            crmContactId, "rescheduled", status, status, request.Reason, ct);
+        await transaction.CommitAsync(ct);
     }
 
     public async Task ChangeStatusAsync(
