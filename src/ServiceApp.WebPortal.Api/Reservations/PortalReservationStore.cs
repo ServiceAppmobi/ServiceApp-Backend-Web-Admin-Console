@@ -21,7 +21,7 @@ public sealed record CreateReservationRequest(
     string IdempotencyKey,
     JsonElement? Details);
 
-public sealed record ReservationDecisionRequest(string? Reason);
+public sealed record ReservationDecisionRequest(string? Reason);\n\npublic sealed record ReservationAvailabilityBlockRequest(\n    Guid ResourceId, DateTimeOffset StartsAt, DateTimeOffset EndsAt, string Reason);
 
 /// <summary>
 /// PostgreSQL persistence for the dedicated Portal reservation domain.
@@ -146,8 +146,9 @@ public sealed class PortalReservationStore(IConfiguration configuration)
             throw new ArgumentException("Unknown reservation module.");
         if (request.CommunityId == Guid.Empty || string.IsNullOrWhiteSpace(request.Name))
             throw new ArgumentException("Community and resource name are required.");
-        if (request.Capacity <= 0 || (module.RequiresExclusiveResource && request.Capacity != 1))
-            throw new ArgumentException("Resource capacity is invalid for this module.");
+        if (request.Capacity <= 0 || request.Capacity != request.Policy.Capacity ||
+            (module.RequiresExclusiveResource && request.Capacity != 1))
+            throw new ArgumentException("Resource capacity must match the validated module policy.");
 
         var errors = ReservationPolicyRules.Validate(module, request.Policy);
         if (errors.Count > 0) throw new ArgumentException(string.Join(" ", errors));
@@ -165,7 +166,16 @@ public sealed class PortalReservationStore(IConfiguration configuration)
             VALUES (@id, @tenant, @community, @module, true, @timezone,
                     @horizon, @lead, @cancel, @approval, @hours::jsonb)
             ON CONFLICT (tenant_id, community_crm_id, module_key)
-            DO UPDATE SET updated_at = now()
+            DO UPDATE SET
+                time_zone_id = EXCLUDED.time_zone_id,
+                booking_horizon_days = EXCLUDED.booking_horizon_days,
+                minimum_lead_time_minutes = EXCLUDED.minimum_lead_time_minutes,
+                cancellation_deadline_minutes = EXCLUDED.cancellation_deadline_minutes,
+                requires_approval = EXCLUDED.requires_approval,
+                operating_hours = EXCLUDED.operating_hours,
+                is_enabled = true,
+                policy_version = portal.reservation_module_settings.policy_version + 1,
+                updated_at = now()
             RETURNING id
             """;
         await using (var command = new NpgsqlCommand(moduleSql, connection, transaction))
@@ -227,6 +237,94 @@ public sealed class PortalReservationStore(IConfiguration configuration)
 
         await transaction.CommitAsync(ct);
         return resourceId;
+    }
+
+
+    public async Task UpdateModuleSettingsAsync(
+        Guid tenantId, Guid communityId, string moduleKey,
+        bool enabled, ReservationPolicy policy, CancellationToken ct)
+    {
+        if (!ReservationModuleCatalog.TryGet(moduleKey, out var module) || module is null)
+            throw new ArgumentException("Unknown reservation module.");
+        var errors = ReservationPolicyRules.Validate(module, policy);
+        if (errors.Count > 0) throw new ArgumentException(string.Join(" ", errors));
+
+        await using var connection = await OpenAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantContextAsync(connection, transaction, tenantId, ct);
+        const string sql = """
+            INSERT INTO portal.reservation_module_settings
+              (id, tenant_id, community_crm_id, module_key, is_enabled, time_zone_id,
+               booking_horizon_days, minimum_lead_time_minutes,
+               cancellation_deadline_minutes, requires_approval, operating_hours)
+            VALUES (@id, @tenant, @community, @module, @enabled, @timezone,
+                    @horizon, @lead, @cancel, @approval, @hours::jsonb)
+            ON CONFLICT (tenant_id, community_crm_id, module_key)
+            DO UPDATE SET
+                is_enabled = EXCLUDED.is_enabled,
+                time_zone_id = EXCLUDED.time_zone_id,
+                booking_horizon_days = EXCLUDED.booking_horizon_days,
+                minimum_lead_time_minutes = EXCLUDED.minimum_lead_time_minutes,
+                cancellation_deadline_minutes = EXCLUDED.cancellation_deadline_minutes,
+                requires_approval = EXCLUDED.requires_approval,
+                operating_hours = EXCLUDED.operating_hours,
+                policy_version = portal.reservation_module_settings.policy_version + 1,
+                updated_at = now()
+            """;
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        command.Parameters.AddWithValue("id", Guid.NewGuid());
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("community", communityId);
+        command.Parameters.AddWithValue("module", moduleKey);
+        command.Parameters.AddWithValue("enabled", enabled);
+        command.Parameters.AddWithValue("timezone", policy.TimeZoneId);
+        command.Parameters.AddWithValue("horizon", policy.BookingHorizonDays);
+        command.Parameters.AddWithValue("lead", policy.MinimumLeadTimeMinutes);
+        command.Parameters.AddWithValue("cancel", policy.CancellationDeadlineMinutes);
+        command.Parameters.AddWithValue("approval", policy.RequiresApproval);
+        command.Parameters.AddWithValue("hours", policy.OperatingHours?.GetRawText() ?? "{}");
+        await command.ExecuteNonQueryAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    public async Task<Guid> CreateAvailabilityBlockAsync(
+        Guid tenantId, string moduleKey, ReservationAvailabilityBlockRequest request,
+        string subject, CancellationToken ct)
+    {
+        if (request.ResourceId == Guid.Empty || request.EndsAt <= request.StartsAt ||
+            string.IsNullOrWhiteSpace(request.Reason) || string.IsNullOrWhiteSpace(subject))
+            throw new ArgumentException("Resource, valid interval, reason and actor are required.");
+        await using var connection = await OpenAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantContextAsync(connection, transaction, tenantId, ct);
+        const string sql = """
+            INSERT INTO portal.reservation_availability_blocks
+              (id, tenant_id, community_crm_id, resource_id, starts_at, ends_at,
+               reason, created_by_subject)
+            SELECT @id, r.tenant_id, r.community_crm_id, r.id, @start, @end,
+                   @reason, @subject
+            FROM portal.reservation_resources r
+            JOIN portal.reservation_module_settings m
+              ON m.tenant_id = r.tenant_id AND m.id = r.module_settings_id
+            WHERE r.tenant_id = @tenant AND r.id = @resource
+              AND r.module_key = @module AND r.is_active = true AND m.is_enabled = true
+            RETURNING id
+            """;
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        var id = Guid.NewGuid();
+        command.Parameters.AddWithValue("id", id);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("resource", request.ResourceId);
+        command.Parameters.AddWithValue("module", moduleKey);
+        command.Parameters.AddWithValue("start", request.StartsAt);
+        command.Parameters.AddWithValue("end", request.EndsAt);
+        command.Parameters.AddWithValue("reason", request.Reason.Trim());
+        command.Parameters.AddWithValue("subject", subject);
+        var result = await command.ExecuteScalarAsync(ct);
+        if (result is not Guid)
+            throw new KeyNotFoundException("Active resource in the selected module was not found.");
+        await transaction.CommitAsync(ct);
+        return id;
     }
 
     public async Task<Guid> CreateReservationAsync(
