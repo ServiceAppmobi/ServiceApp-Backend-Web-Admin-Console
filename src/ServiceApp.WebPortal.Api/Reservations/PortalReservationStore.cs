@@ -648,12 +648,29 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         }
 
         const string occupancySql = """
-            SELECT COALESCE(SUM(party_size), 0)
-            FROM portal.reservations
-            WHERE tenant_id = @tenant AND resource_id = @resource
-              AND status IN ('requested', 'confirmed')
-              AND starts_at < @end + (@buffer * interval '1 minute')
-              AND ends_at > @start - (@buffer * interval '1 minute')
+            WITH overlapping AS (
+              SELECT
+                GREATEST(r.starts_at - (p.turnover_buffer_minutes * interval '1 minute'), @start) AS occupied_from,
+                LEAST(r.ends_at + (p.turnover_buffer_minutes * interval '1 minute'), @end) AS occupied_to,
+                r.party_size
+              FROM portal.reservations r
+              JOIN portal.reservation_resource_policies p
+                ON p.tenant_id = r.tenant_id AND p.resource_id = r.resource_id
+              WHERE r.tenant_id = @tenant AND r.resource_id = @resource
+                AND r.status IN ('requested', 'confirmed')
+                AND r.starts_at < @end + (p.turnover_buffer_minutes * interval '1 minute')
+                AND r.ends_at > @start - (p.turnover_buffer_minutes * interval '1 minute')
+            ),
+            events AS (
+              SELECT occupied_from AS event_at, party_size AS delta FROM overlapping
+              UNION ALL
+              SELECT occupied_to AS event_at, -party_size AS delta FROM overlapping
+            ),
+            occupancy AS (
+              SELECT SUM(delta) OVER (ORDER BY event_at, delta ROWS UNBOUNDED PRECEDING) AS occupied
+              FROM events
+            )
+            SELECT COALESCE(MAX(occupied), 0) FROM occupancy
             """;
         int occupied;
         await using (var command = new NpgsqlCommand(occupancySql, connection, transaction))
@@ -803,13 +820,30 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         }
 
         const string occupancySql = """
-            SELECT COALESCE(SUM(party_size), 0)
-            FROM portal.reservations
-            WHERE tenant_id = @tenant AND resource_id = @resource
-              AND id <> @reservation
-              AND status IN ('requested', 'confirmed')
-              AND starts_at < @end + (@buffer * interval '1 minute')
-              AND ends_at > @start - (@buffer * interval '1 minute')
+            WITH overlapping AS (
+              SELECT
+                GREATEST(r.starts_at - (p.turnover_buffer_minutes * interval '1 minute'), @start) AS occupied_from,
+                LEAST(r.ends_at + (p.turnover_buffer_minutes * interval '1 minute'), @end) AS occupied_to,
+                r.party_size
+              FROM portal.reservations r
+              JOIN portal.reservation_resource_policies p
+                ON p.tenant_id = r.tenant_id AND p.resource_id = r.resource_id
+              WHERE r.tenant_id = @tenant AND r.resource_id = @resource
+                AND r.id <> @reservation
+                AND r.status IN ('requested', 'confirmed')
+                AND r.starts_at < @end + (p.turnover_buffer_minutes * interval '1 minute')
+                AND r.ends_at > @start - (p.turnover_buffer_minutes * interval '1 minute')
+            ),
+            events AS (
+              SELECT occupied_from AS event_at, party_size AS delta FROM overlapping
+              UNION ALL
+              SELECT occupied_to AS event_at, -party_size AS delta FROM overlapping
+            ),
+            occupancy AS (
+              SELECT SUM(delta) OVER (ORDER BY event_at, delta ROWS UNBOUNDED PRECEDING) AS occupied
+              FROM events
+            )
+            SELECT COALESCE(MAX(occupied), 0) FROM occupancy
             """;
         int occupied;
         await using (var command = new NpgsqlCommand(occupancySql, connection, transaction))
