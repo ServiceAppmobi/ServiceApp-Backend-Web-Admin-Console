@@ -119,13 +119,13 @@ public sealed class ReservationSchemaMigrationTests
             await command.ExecuteNonQueryAsync();
         }
 
-        const string policySql = """
+        const string resourcePolicyInsertSql = """
             INSERT INTO portal.reservation_resource_policies
               (id, tenant_id, resource_id, slot_duration_minutes,
                maximum_reservation_minutes, maximum_party_size)
             VALUES (@policy, @tenant, @resource, 30, 120, 4)
             """;
-        await using (var command = new NpgsqlCommand(policySql, connection, transaction))
+        await using (var command = new NpgsqlCommand(resourcePolicyInsertSql, connection, transaction))
         {
             command.Parameters.AddWithValue("policy", policyId);
             command.Parameters.AddWithValue("tenant", tenantId);
