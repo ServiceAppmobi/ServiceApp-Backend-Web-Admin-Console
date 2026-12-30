@@ -90,12 +90,12 @@ public sealed class DynamicsCrmManagerMembershipQueryTests
             {
                 Assert.Equal(1, currentQuery.PageInfo.PageNumber);
                 Assert.Null(currentQuery.PageInfo.PagingCookie);
-                return CreatePage(true, "crm-page-cookie", new Entity("account") { Id = firstId });
+                return CreatePage(true, "crm-page-cookie", CreateAccountRow(firstId));
             }
 
             Assert.Equal(2, currentQuery.PageInfo.PageNumber);
             Assert.Equal("crm-page-cookie", currentQuery.PageInfo.PagingCookie);
-            return CreatePage(false, null, new Entity("account") { Id = secondId });
+            return CreatePage(false, null, CreateAccountRow(secondId));
         });
 
         Assert.Equal(2, calls);
@@ -114,8 +114,8 @@ public sealed class DynamicsCrmManagerMembershipQueryTests
         var result = DynamicsCrmManagerMembershipQuery.ReadAllManagerAccountIds(
             query,
             _ => CreatePage(false, null,
-                new Entity("account") { Id = id },
-                new Entity("account") { Id = id },
+                CreateAccountRow(id),
+                CreateAccountRow(id),
                 missingId,
                 explicitEmptyId));
 
@@ -154,7 +154,7 @@ public sealed class DynamicsCrmManagerMembershipQueryTests
                 _ => CreatePage(false, null)));
     }
 
-    private static EntityCollection CreatePage(bool moreRecords, string? pagingCookie, params Entity[] entities)
+    private static Entity CreateAccountRow(Guid id)\n    {\n        var entity = new Entity("account") { Id = id };\n        entity["accountid"] = id;\n        return entity;\n    }\n\n    private static EntityCollection CreatePage(bool moreRecords, string? pagingCookie, params Entity[] entities)
     {
         var page = new EntityCollection
         {
