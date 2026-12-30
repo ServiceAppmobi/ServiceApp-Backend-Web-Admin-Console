@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace ServiceApp.WebPortal.Api.Reservations;
 
 /// <summary>
@@ -13,7 +15,8 @@ public sealed record ReservationPolicy(
     int CancellationDeadlineMinutes,
     int Capacity,
     int TurnoverBufferMinutes,
-    bool RequiresApproval);
+    bool RequiresApproval,
+    JsonElement? OperatingHours = null);
 
 public static class ReservationPolicyRules
 {
@@ -30,6 +33,35 @@ public static class ReservationPolicyRules
         ArgumentNullException.ThrowIfNull(policy);
 
         var errors = new List<string>();
+
+        if (policy.OperatingHours is not { ValueKind: JsonValueKind.Object })
+            errors.Add("Operating hours must be supplied as a weekday schedule object.");
+        else
+        {
+            foreach (var day in policy.OperatingHours.Value.EnumerateObject())
+            {
+                if (!Enum.TryParse<DayOfWeek>(day.Name, true, out _) || day.Value.ValueKind != JsonValueKind.Array)
+                {
+                    errors.Add("Operating hours must use weekday names with arrays of time ranges.");
+                    break;
+                }
+                foreach (var range in day.Value.EnumerateArray())
+                {
+                    if (range.ValueKind != JsonValueKind.Object ||
+                        !range.TryGetProperty("start", out var start) ||
+                        !range.TryGetProperty("end", out var end) ||
+                        start.ValueKind != JsonValueKind.String ||
+                        end.ValueKind != JsonValueKind.String ||
+                        !TimeOnly.TryParse(start.GetString(), out var startTime) ||
+                        !TimeOnly.TryParse(end.GetString(), out var endTime) ||
+                        endTime <= startTime)
+                    {
+                        errors.Add("Each operating-hours range must contain valid start/end times with end after start.");
+                        break;
+                    }
+                }
+            }
+        }
 
         if (string.IsNullOrWhiteSpace(policy.TimeZoneId) ||
             !IsKnownTimeZone(policy.TimeZoneId))
