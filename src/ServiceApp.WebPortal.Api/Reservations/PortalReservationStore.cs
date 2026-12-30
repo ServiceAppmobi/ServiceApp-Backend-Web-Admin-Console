@@ -1,0 +1,518 @@
+using System.Security.Claims;
+using System.Text.Json;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace ServiceApp.WebPortal.Api.Reservations;
+
+public sealed record CreateReservationResourceRequest(
+    Guid CommunityId,
+    string Name,
+    string? Description,
+    int Capacity,
+    ReservationPolicy Policy,
+    JsonElement? Attributes);
+
+public sealed record CreateReservationRequest(
+    Guid ResourceId,
+    DateTimeOffset StartsAt,
+    DateTimeOffset EndsAt,
+    int PartySize,
+    string IdempotencyKey,
+    JsonElement? Details);
+
+public sealed record ReservationDecisionRequest(string? Reason);
+
+/// <summary>
+/// PostgreSQL persistence for the dedicated Portal reservation domain.
+/// Every method establishes transaction-local RLS context before touching
+/// tenant tables. The tenant ID is resolved from the authenticated CRM
+/// manager relationship by the endpoint layer, never trusted from a body.
+/// </summary>
+public sealed class PortalReservationStore(IConfiguration configuration)
+{
+    private string ConnectionString =>
+        configuration.GetConnectionString("PortalDatabase") ??
+        configuration["PORTAL_DATABASE_CONNECTION_STRING"] ??
+        string.Empty;
+
+    private async Task<NpgsqlConnection> OpenAsync(CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(ConnectionString))
+            throw new InvalidOperationException("Portal database is not configured.");
+
+        var connection = new NpgsqlConnection(ConnectionString);
+        await connection.OpenAsync(ct);
+        return connection;
+    }
+
+    private static async Task SetTenantContextAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        Guid tenantId,
+        CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand(
+            "SELECT set_config('portal.tenant_id', @tenant, true)", connection, transaction);
+        command.Parameters.AddWithValue("tenant", tenantId.ToString());
+        await command.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<object>> GetModulesAsync(Guid tenantId, CancellationToken ct)
+    {
+        await using var connection = await OpenAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantContextAsync(connection, transaction, tenantId, ct);
+
+        const string sql = """
+            SELECT module_key, is_enabled, time_zone_id, booking_horizon_days,
+                   minimum_lead_time_minutes, cancellation_deadline_minutes,
+                   requires_approval, policy_version
+            FROM portal.reservation_module_settings
+            WHERE tenant_id = @tenant
+            ORDER BY module_key
+            """;
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        var rows = new List<object>();
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            rows.Add(new
+            {
+                moduleKey = reader.GetString(0),
+                enabled = reader.GetBoolean(1),
+                timeZoneId = reader.GetString(2),
+                bookingHorizonDays = reader.GetInt32(3),
+                minimumLeadTimeMinutes = reader.GetInt32(4),
+                cancellationDeadlineMinutes = reader.GetInt32(5),
+                requiresApproval = reader.GetBoolean(6),
+                policyVersion = reader.GetInt32(7)
+            });
+        await reader.CloseAsync();
+        await transaction.CommitAsync(ct);
+        return rows;
+    }
+
+    public async Task<IReadOnlyList<object>> GetResourcesAsync(
+        Guid tenantId, Guid communityId, string moduleKey, CancellationToken ct)
+    {
+        await using var connection = await OpenAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantContextAsync(connection, transaction, tenantId, ct);
+        const string sql = """
+            SELECT r.id, r.name, r.description, r.capacity, r.is_exclusive,
+                   r.is_active, r.attributes,
+                   p.slot_duration_minutes, p.maximum_reservation_minutes,
+                   p.turnover_buffer_minutes, p.maximum_party_size
+            FROM portal.reservation_resources r
+            JOIN portal.reservation_resource_policies p
+              ON p.tenant_id = r.tenant_id AND p.resource_id = r.id
+            JOIN portal.reservation_module_settings m
+              ON m.tenant_id = r.tenant_id AND m.id = r.module_settings_id
+            WHERE r.tenant_id = @tenant AND r.community_crm_id = @community
+              AND r.module_key = @module AND m.is_enabled = true
+            ORDER BY r.name
+            """;
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("community", communityId);
+        command.Parameters.AddWithValue("module", moduleKey);
+        var rows = new List<object>();
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            rows.Add(new
+            {
+                id = reader.GetGuid(0),
+                name = reader.GetString(1),
+                description = reader.IsDBNull(2) ? null : reader.GetString(2),
+                capacity = reader.GetInt32(3),
+                exclusive = reader.GetBoolean(4),
+                active = reader.GetBoolean(5),
+                attributes = reader.GetString(6),
+                slotDurationMinutes = reader.GetInt32(7),
+                maximumReservationMinutes = reader.GetInt32(8),
+                turnoverBufferMinutes = reader.GetInt32(9),
+                maximumPartySize = reader.GetInt32(10)
+            });
+        await reader.CloseAsync();
+        await transaction.CommitAsync(ct);
+        return rows;
+    }
+
+    public async Task<Guid> CreateResourceAsync(
+        Guid tenantId, string moduleKey, CreateReservationResourceRequest request, CancellationToken ct)
+    {
+        if (!ReservationModuleCatalog.TryGet(moduleKey, out var module) || module is null)
+            throw new ArgumentException("Unknown reservation module.");
+        if (request.CommunityId == Guid.Empty || string.IsNullOrWhiteSpace(request.Name))
+            throw new ArgumentException("Community and resource name are required.");
+        if (request.Capacity <= 0 || (module.RequiresExclusiveResource && request.Capacity != 1))
+            throw new ArgumentException("Resource capacity is invalid for this module.");
+
+        var errors = ReservationPolicyRules.Validate(module, request.Policy);
+        if (errors.Count > 0) throw new ArgumentException(string.Join(" ", errors));
+
+        await using var connection = await OpenAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantContextAsync(connection, transaction, tenantId, ct);
+
+        var moduleId = Guid.NewGuid();
+        const string moduleSql = """
+            INSERT INTO portal.reservation_module_settings
+              (id, tenant_id, community_crm_id, module_key, is_enabled, time_zone_id,
+               booking_horizon_days, minimum_lead_time_minutes,
+               cancellation_deadline_minutes, requires_approval)
+            VALUES (@id, @tenant, @community, @module, true, @timezone,
+                    @horizon, @lead, @cancel, @approval)
+            ON CONFLICT (tenant_id, community_crm_id, module_key)
+            DO UPDATE SET updated_at = now()
+            RETURNING id
+            """;
+        await using (var command = new NpgsqlCommand(moduleSql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("id", moduleId);
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("community", request.CommunityId);
+            command.Parameters.AddWithValue("module", moduleKey);
+            command.Parameters.AddWithValue("timezone", request.Policy.TimeZoneId);
+            command.Parameters.AddWithValue("horizon", request.Policy.BookingHorizonDays);
+            command.Parameters.AddWithValue("lead", request.Policy.MinimumLeadTimeMinutes);
+            command.Parameters.AddWithValue("cancel", request.Policy.CancellationDeadlineMinutes);
+            command.Parameters.AddWithValue("approval", request.Policy.RequiresApproval);
+            moduleId = (Guid)(await command.ExecuteScalarAsync(ct)
+                ?? throw new InvalidOperationException("Could not create reservation module settings."));
+        }
+
+        var resourceId = Guid.NewGuid();
+        const string resourceSql = """
+            INSERT INTO portal.reservation_resources
+              (id, tenant_id, community_crm_id, module_settings_id, module_key,
+               name, description, capacity, is_exclusive, attributes)
+            VALUES (@id, @tenant, @community, @moduleId, @module,
+                    @name, @description, @capacity, @exclusive, @attributes::jsonb)
+            """;
+        await using (var command = new NpgsqlCommand(resourceSql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("id", resourceId);
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("community", request.CommunityId);
+            command.Parameters.AddWithValue("moduleId", moduleId);
+            command.Parameters.AddWithValue("module", moduleKey);
+            command.Parameters.AddWithValue("name", request.Name.Trim());
+            command.Parameters.AddWithValue("description", (object?)request.Description ?? DBNull.Value);
+            command.Parameters.AddWithValue("capacity", request.Capacity);
+            command.Parameters.AddWithValue("exclusive", module.RequiresExclusiveResource);
+            command.Parameters.AddWithValue("attributes", request.Attributes?.GetRawText() ?? "{}");
+            await command.ExecuteNonQueryAsync(ct);
+        }
+
+        const string policySql = """
+            INSERT INTO portal.reservation_resource_policies
+              (id, tenant_id, resource_id, slot_duration_minutes,
+               maximum_reservation_minutes, turnover_buffer_minutes, maximum_party_size)
+            VALUES (@id, @tenant, @resource, @slot, @maximum, @buffer, @party)
+            """;
+        await using (var command = new NpgsqlCommand(policySql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("id", Guid.NewGuid());
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("resource", resourceId);
+            command.Parameters.AddWithValue("slot", request.Policy.SlotDurationMinutes);
+            command.Parameters.AddWithValue("maximum", request.Policy.MaximumReservationMinutes);
+            command.Parameters.AddWithValue("buffer", request.Policy.TurnoverBufferMinutes);
+            command.Parameters.AddWithValue("party", request.Policy.Capacity);
+            await command.ExecuteNonQueryAsync(ct);
+        }
+
+        await transaction.CommitAsync(ct);
+        return resourceId;
+    }
+
+    public async Task<Guid> CreateReservationAsync(
+        Guid tenantId, Guid resourceId, Guid crmContactId, string subject,
+        CreateReservationRequest request, CancellationToken ct)
+    {
+        if (resourceId == Guid.Empty || crmContactId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(request.IdempotencyKey))
+            throw new ArgumentException("Reservation identity and idempotency key are required.");
+        if (request.EndsAt <= request.StartsAt || request.PartySize <= 0)
+            throw new ArgumentException("Reservation interval or party size is invalid.");
+
+        await using var connection = await OpenAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(
+            System.Data.IsolationLevel.Serializable, ct);
+        await SetTenantContextAsync(connection, transaction, tenantId, ct);
+
+        const string resourceSql = """
+            SELECT r.community_crm_id, r.module_key, r.capacity, r.is_active,
+                   m.is_enabled, m.time_zone_id, m.booking_horizon_days,
+                   m.minimum_lead_time_minutes, m.requires_approval,
+                   p.slot_duration_minutes, p.maximum_reservation_minutes,
+                   p.turnover_buffer_minutes, p.maximum_party_size
+            FROM portal.reservation_resources r
+            JOIN portal.reservation_module_settings m
+              ON m.tenant_id = r.tenant_id AND m.id = r.module_settings_id
+            JOIN portal.reservation_resource_policies p
+              ON p.tenant_id = r.tenant_id AND p.resource_id = r.id
+            WHERE r.tenant_id = @tenant AND r.id = @resource
+            FOR UPDATE OF r
+            """;
+        Guid communityId;
+        string moduleKey;
+        int capacity, horizon, lead, slot, maxDuration, buffer, maxParty;
+        bool active, enabled, approval;
+        string timezone;
+        await using (var command = new NpgsqlCommand(resourceSql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("resource", resourceId);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct))
+                throw new KeyNotFoundException("Reservation resource was not found.");
+            communityId = reader.GetGuid(0);
+            moduleKey = reader.GetString(1);
+            capacity = reader.GetInt32(2);
+            active = reader.GetBoolean(3);
+            enabled = reader.GetBoolean(4);
+            timezone = reader.GetString(5);
+            horizon = reader.GetInt32(6);
+            lead = reader.GetInt32(7);
+            approval = reader.GetBoolean(8);
+            slot = reader.GetInt32(9);
+            maxDuration = reader.GetInt32(10);
+            buffer = reader.GetInt32(11);
+            maxParty = reader.GetInt32(12);
+        }
+
+        if (!active || !enabled) throw new InvalidOperationException("Reservation module or resource is disabled.");
+        if (request.PartySize > maxParty) throw new ArgumentException("Party size exceeds the configured limit.");
+        var durationMinutes = (request.EndsAt - request.StartsAt).TotalMinutes;
+        if (durationMinutes > maxDuration || durationMinutes < slot ||
+            Math.Abs(durationMinutes / slot - Math.Round(durationMinutes / slot)) > 0.000001)
+            throw new ArgumentException("Reservation duration does not match the configured slot policy.");
+
+        var now = DateTimeOffset.UtcNow;
+        if (request.StartsAt < now.AddMinutes(lead) ||
+            request.StartsAt > now.AddDays(horizon))
+            throw new ArgumentException("Reservation is outside the configured lead-time or booking horizon.");
+
+        const string idempotencySql = """
+            SELECT id FROM portal.reservations
+            WHERE tenant_id = @tenant AND idempotency_key = @key
+            """;
+        await using (var command = new NpgsqlCommand(idempotencySql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("key", request.IdempotencyKey);
+            var existing = await command.ExecuteScalarAsync(ct);
+            if (existing is Guid existingId)
+            {
+                await transaction.CommitAsync(ct);
+                return existingId;
+            }
+        }
+
+        const string blockSql = """
+            SELECT EXISTS (
+              SELECT 1 FROM portal.reservation_availability_blocks
+              WHERE tenant_id = @tenant AND resource_id = @resource
+                AND starts_at < @end + (@buffer * interval '1 minute')
+                AND ends_at > @start - (@buffer * interval '1 minute'))
+            """;
+        await using (var command = new NpgsqlCommand(blockSql, connection, transaction))
+        {
+            AddIntervalParameters(command, tenantId, resourceId, request, buffer);
+            if ((bool)(await command.ExecuteScalarAsync(ct) ?? false))
+                throw new InvalidOperationException("Resource is blocked during the requested interval.");
+        }
+
+        const string occupancySql = """
+            SELECT COALESCE(SUM(party_size), 0)
+            FROM portal.reservations
+            WHERE tenant_id = @tenant AND resource_id = @resource
+              AND status IN ('requested', 'confirmed')
+              AND starts_at < @end + (@buffer * interval '1 minute')
+              AND ends_at > @start - (@buffer * interval '1 minute')
+            """;
+        int occupied;
+        await using (var command = new NpgsqlCommand(occupancySql, connection, transaction))
+        {
+            AddIntervalParameters(command, tenantId, resourceId, request, buffer);
+            occupied = Convert.ToInt32(await command.ExecuteScalarAsync(ct));
+        }
+        if (occupied + request.PartySize > capacity)
+            throw new InvalidOperationException("The resource has insufficient availability for this interval.");
+
+        var reservationId = Guid.NewGuid();
+        var status = approval ? "requested" : "confirmed";
+        const string insertSql = """
+            INSERT INTO portal.reservations
+              (id, tenant_id, community_crm_id, resource_id, module_key,
+               requested_by_crm_contact_id, created_by_subject, starts_at, ends_at,
+               status, party_size, details, idempotency_key)
+            VALUES (@id, @tenant, @community, @resource, @module,
+                    @contact, @subject, @start, @end, @status, @party,
+                    @details::jsonb, @key)
+            """;
+        await using (var command = new NpgsqlCommand(insertSql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("id", reservationId);
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("community", communityId);
+            command.Parameters.AddWithValue("resource", resourceId);
+            command.Parameters.AddWithValue("module", moduleKey);
+            command.Parameters.AddWithValue("contact", crmContactId);
+            command.Parameters.AddWithValue("subject", subject);
+            command.Parameters.AddWithValue("start", request.StartsAt);
+            command.Parameters.AddWithValue("end", request.EndsAt);
+            command.Parameters.AddWithValue("status", status);
+            command.Parameters.AddWithValue("party", request.PartySize);
+            command.Parameters.AddWithValue("details", request.Details?.GetRawText() ?? "{}");
+            command.Parameters.AddWithValue("key", request.IdempotencyKey);
+            await command.ExecuteNonQueryAsync(ct);
+        }
+
+        await AddAuditAsync(connection, transaction, tenantId, reservationId, subject,
+            crmContactId, "created", null, status, null, ct);
+        await transaction.CommitAsync(ct);
+        return reservationId;
+    }
+
+    public async Task ChangeStatusAsync(
+        Guid tenantId, Guid reservationId, string subject, Guid crmContactId,
+        string action, string? reason, CancellationToken ct)
+    {
+        var (next, allowed) = action switch
+        {
+            "approve" => ("confirmed", new[] { "requested" }),
+            "reject" => ("rejected", new[] { "requested" }),
+            "cancel" => ("cancelled", new[] { "requested", "confirmed" }),
+            "complete" => ("completed", new[] { "confirmed" }),
+            _ => throw new ArgumentException("Unknown reservation action.")
+        };
+
+        await using var connection = await OpenAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(
+            System.Data.IsolationLevel.Serializable, ct);
+        await SetTenantContextAsync(connection, transaction, tenantId, ct);
+        const string selectSql = """
+            SELECT status FROM portal.reservations
+            WHERE tenant_id = @tenant AND id = @id FOR UPDATE
+            """;
+        string current;
+        await using (var command = new NpgsqlCommand(selectSql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("id", reservationId);
+            var value = await command.ExecuteScalarAsync(ct);
+            current = value as string ?? throw new KeyNotFoundException("Reservation was not found.");
+        }
+        if (!allowed.Contains(current, StringComparer.Ordinal))
+            throw new InvalidOperationException("Reservation state transition is not allowed.");
+
+        const string updateSql = """
+            UPDATE portal.reservations
+            SET status = @next, updated_at = now(),
+                decided_by_subject = CASE WHEN @next IN ('confirmed','rejected') THEN @subject ELSE decided_by_subject END,
+                decided_at = CASE WHEN @next IN ('confirmed','rejected') THEN now() ELSE decided_at END,
+                decision_reason = CASE WHEN @next IN ('confirmed','rejected') THEN @reason ELSE decision_reason END,
+                cancelled_by_subject = CASE WHEN @next = 'cancelled' THEN @subject ELSE cancelled_by_subject END,
+                cancelled_at = CASE WHEN @next = 'cancelled' THEN now() ELSE cancelled_at END,
+                completed_at = CASE WHEN @next = 'completed' THEN now() ELSE completed_at END
+            WHERE tenant_id = @tenant AND id = @id
+            """;
+        await using (var command = new NpgsqlCommand(updateSql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("id", reservationId);
+            command.Parameters.AddWithValue("next", next);
+            command.Parameters.AddWithValue("subject", subject);
+            command.Parameters.AddWithValue("reason", (object?)reason ?? DBNull.Value);
+            await command.ExecuteNonQueryAsync(ct);
+        }
+        await AddAuditAsync(connection, transaction, tenantId, reservationId, subject,
+            crmContactId, action, current, next, reason, ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<object>> GetReservationsAsync(
+        Guid tenantId, Guid communityId, string? moduleKey,
+        DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
+    {
+        if (to <= from || to - from > TimeSpan.FromDays(93))
+            throw new ArgumentException("Calendar range must be positive and no longer than 93 days.");
+        await using var connection = await OpenAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantContextAsync(connection, transaction, tenantId, ct);
+        const string sql = """
+            SELECT id, resource_id, module_key, starts_at, ends_at, status, party_size,
+                   details, requested_by_crm_contact_id, created_at
+            FROM portal.reservations
+            WHERE tenant_id = @tenant AND community_crm_id = @community
+              AND starts_at < @to AND ends_at > @from
+              AND (@module IS NULL OR module_key = @module)
+            ORDER BY starts_at
+            """;
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("community", communityId);
+        command.Parameters.AddWithValue("from", from);
+        command.Parameters.AddWithValue("to", to);
+        command.Parameters.AddWithValue("module", (object?)moduleKey ?? DBNull.Value);
+        var rows = new List<object>();
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            rows.Add(new
+            {
+                id = reader.GetGuid(0),
+                resourceId = reader.GetGuid(1),
+                moduleKey = reader.GetString(2),
+                startsAt = reader.GetFieldValue<DateTimeOffset>(3),
+                endsAt = reader.GetFieldValue<DateTimeOffset>(4),
+                status = reader.GetString(5),
+                partySize = reader.GetInt32(6),
+                details = reader.GetString(7),
+                requestedByCrmContactId = reader.GetGuid(8),
+                createdAt = reader.GetFieldValue<DateTimeOffset>(9)
+            });
+        await reader.CloseAsync();
+        await transaction.CommitAsync(ct);
+        return rows;
+    }
+
+    private static void AddIntervalParameters(
+        NpgsqlCommand command, Guid tenantId, Guid resourceId,
+        CreateReservationRequest request, int buffer)
+    {
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("resource", resourceId);
+        command.Parameters.AddWithValue("start", request.StartsAt);
+        command.Parameters.AddWithValue("end", request.EndsAt);
+        command.Parameters.AddWithValue("buffer", buffer);
+    }
+
+    private static async Task AddAuditAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction,
+        Guid tenantId, Guid reservationId, string subject, Guid contactId,
+        string action, string? previous, string? next, string? reason, CancellationToken ct)
+    {
+        const string sql = """
+            INSERT INTO portal.reservation_audit_events
+              (id, tenant_id, reservation_id, actor_subject, actor_crm_contact_id,
+               action, previous_status, new_status, reason)
+            VALUES (@id, @tenant, @reservation, @subject, @contact,
+                    @action, @previous, @next, @reason)
+            """;
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        command.Parameters.AddWithValue("id", Guid.NewGuid());
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("reservation", reservationId);
+        command.Parameters.AddWithValue("subject", subject);
+        command.Parameters.AddWithValue("contact", contactId);
+        command.Parameters.AddWithValue("action", action);
+        command.Parameters.AddWithValue("previous", (object?)previous ?? DBNull.Value);
+        command.Parameters.AddWithValue("next", (object?)next ?? DBNull.Value);
+        command.Parameters.AddWithValue("reason", (object?)reason ?? DBNull.Value);
+        await command.ExecuteNonQueryAsync(ct);
+    }
+}
