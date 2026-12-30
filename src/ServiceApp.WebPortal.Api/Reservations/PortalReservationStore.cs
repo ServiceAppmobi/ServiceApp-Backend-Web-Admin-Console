@@ -523,7 +523,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
             Math.Abs(durationMinutes / slot - Math.Round(durationMinutes / slot)) > 0.000001)
             throw new ArgumentException("Reservation duration does not match the configured slot policy.");
 
-        if (!IsWithinOperatingHours(request.StartsAt, request.EndsAt, timezone, operatingHours))
+        if (!ReservationAvailabilityRules.IsWithinOperatingHours(request.StartsAt, request.EndsAt, timezone, operatingHours))
             throw new InvalidOperationException("Reservation is outside the configured operating hours.");
 
         var now = DateTimeOffset.UtcNow;
@@ -777,37 +777,6 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         return rows;
     }
 
-
-    private static bool IsWithinOperatingHours(
-        DateTimeOffset startsAt, DateTimeOffset endsAt,
-        string timeZoneId, string operatingHoursJson)
-    {
-        var zone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-        var localStart = TimeZoneInfo.ConvertTime(startsAt, zone);
-        var localEnd = TimeZoneInfo.ConvertTime(endsAt, zone);
-        if (localStart.Date != localEnd.Date)
-            return false;
-
-        using var document = JsonDocument.Parse(operatingHoursJson);
-        var dayKey = localStart.DayOfWeek.ToString().ToLowerInvariant();
-        if (!document.RootElement.TryGetProperty(dayKey, out var ranges) ||
-            ranges.ValueKind != JsonValueKind.Array)
-            return false;
-
-        var start = TimeOnly.FromDateTime(localStart.DateTime);
-        var end = TimeOnly.FromDateTime(localEnd.DateTime);
-        foreach (var range in ranges.EnumerateArray())
-        {
-            if (!range.TryGetProperty("start", out var startElement) ||
-                !range.TryGetProperty("end", out var endElement) ||
-                !TimeOnly.TryParse(startElement.GetString(), out var opens) ||
-                !TimeOnly.TryParse(endElement.GetString(), out var closes))
-                continue;
-            if (start >= opens && end <= closes)
-                return true;
-        }
-        return false;
-    }
 
     private static void AddIntervalParameters(
         NpgsqlCommand command, Guid tenantId, Guid resourceId,
