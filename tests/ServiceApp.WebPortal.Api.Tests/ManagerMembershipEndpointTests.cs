@@ -59,9 +59,46 @@ public sealed class ManagerMembershipEndpointTests
         Assert.Equal(contactId, directory.LastContactId);
     }
 
+    [Fact]
+    public async Task Tenant_context_endpoint_denies_user_without_active_membership()
+    {
+        var tenantId = Guid.NewGuid();
+        await using var factory = CreateAuthenticatedFactory(
+            new FakeIdentityLinks(Guid.NewGuid()),
+            new FakeAccountDirectory([]),
+            new FakeTenantMembershipResolver(false));
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync($"/api/v1/tenants/{tenantId}/context");
+
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Tenant_context_endpoint_returns_only_after_membership_is_rechecked()
+    {
+        var tenantId = Guid.NewGuid();
+        var membership = new FakeTenantMembershipResolver(true);
+        await using var factory = CreateAuthenticatedFactory(
+            new FakeIdentityLinks(Guid.NewGuid()),
+            new FakeAccountDirectory([]),
+            membership);
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync($"/api/v1/tenants/{tenantId}/context");
+
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains(tenantId.ToString(), body);
+        Assert.Contains("dynamics_crm_manager_memberships", body);
+        Assert.Equal(tenantId, membership.LastTenantId);
+        Assert.Equal("test-cognito-subject", membership.LastSubject);
+    }
+
     private static WebApplicationFactory<Program> CreateAuthenticatedFactory(
         ICrmContactIdentityLinkResolver identityLinks,
-        IDynamicsCrmManagerAccountDirectory accountDirectory) =>
+        IDynamicsCrmManagerAccountDirectory accountDirectory,
+        ITenantMembershipResolver? tenantMembership = null) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.ConfigureAppConfiguration((_, configuration) =>
@@ -77,8 +114,11 @@ public sealed class ManagerMembershipEndpointTests
             {
                 services.RemoveAll<ICrmContactIdentityLinkResolver>();
                 services.RemoveAll<IDynamicsCrmManagerAccountDirectory>();
+                services.RemoveAll<ITenantMembershipResolver>();
                 services.AddSingleton(identityLinks);
                 services.AddSingleton(accountDirectory);
+                services.AddSingleton<ITenantMembershipResolver>(
+                    tenantMembership ?? new FakeTenantMembershipResolver(false));
                 services.AddAuthentication(options =>
                 {
                     options.DefaultAuthenticateScheme = TestAuthHandler.TestScheme;
@@ -112,6 +152,22 @@ public sealed class ManagerMembershipEndpointTests
         {
             LastContactId = trustedCrmContactId;
             return Task.FromResult(accountIds);
+        }
+    }
+
+    private sealed class FakeTenantMembershipResolver(bool isMember) : ITenantMembershipResolver
+    {
+        public Guid LastTenantId { get; private set; }
+        public string? LastSubject { get; private set; }
+
+        public Task<bool> IsActiveMemberAsync(
+            string subject,
+            Guid tenantId,
+            CancellationToken cancellationToken)
+        {
+            LastSubject = subject;
+            LastTenantId = tenantId;
+            return Task.FromResult(isMember);
         }
     }
 
