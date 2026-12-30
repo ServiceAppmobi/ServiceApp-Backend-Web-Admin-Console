@@ -115,6 +115,26 @@ public sealed class DynamicsCrmManagerMembershipQueryTests
     }
 
     [Fact]
+    public void Manager_lookup_logical_names_match_the_legacy_generated_CRM_model()
+    {
+        var expected = new[]
+        {
+            "new_kontaktpodstawowy",
+            "new_iczlonekzarzadu",
+            "new_iiczonekzarzdu",
+            "new_iiiczonekzarzdu",
+            "new_ivczonekzarzdu",
+            "new_vczonekzarzdu",
+            "new_viczonekzarzdu",
+            "new_viiczonekzarzdu",
+            "new_viiiczonekzarzdu",
+            "new_ixczonekzarzdu"
+        };
+
+        Assert.Equal(expected, DynamicsCrmManagerMembershipQuery.ManagerContactLookupAttributes);
+    }
+
+    [Fact]
     public void Query_rejects_missing_contact_or_account_identity()
     {
         Assert.Throws<ArgumentException>(() =>
