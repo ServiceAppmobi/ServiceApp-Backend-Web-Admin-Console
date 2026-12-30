@@ -5,7 +5,7 @@ using NpgsqlTypes;
 
 namespace ServiceApp.WebPortal.Api.Reservations;
 
-public sealed record CreateReservationResourceRequest(
+public sealed record UpdateReservationResourceRequest(\n    string Name, string? Description, int Capacity, bool Active, JsonElement? Attributes);\n\npublic sealed record CreateReservationResourceRequest(
     Guid CommunityId,
     string Name,
     string? Description,
@@ -244,6 +244,74 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         return resourceId;
     }
 
+
+
+    public async Task UpdateResourceAsync(
+        Guid tenantId, Guid resourceId, string moduleKey,
+        UpdateReservationResourceRequest request, CancellationToken ct)
+    {
+        if (!ReservationModuleCatalog.TryGet(moduleKey, out var module) || module is null)
+            throw new ArgumentException("Unknown reservation module.");
+        if (resourceId == Guid.Empty || string.IsNullOrWhiteSpace(request.Name) ||
+            request.Capacity <= 0 || (module.RequiresExclusiveResource && request.Capacity != 1))
+            throw new ArgumentException("Resource details or capacity are invalid.");
+
+        await using var connection = await OpenAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(
+            System.Data.IsolationLevel.Serializable, ct);
+        await SetTenantContextAsync(connection, transaction, tenantId, ct);
+
+        const string activeSql = """
+            SELECT EXISTS (
+              SELECT 1 FROM portal.reservations
+              WHERE tenant_id = @tenant AND resource_id = @resource
+                AND status IN ('requested', 'confirmed')
+                AND ends_at > now())
+            """;
+        await using (var command = new NpgsqlCommand(activeSql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("resource", resourceId);
+            var hasActiveFutureReservations = (bool)(await command.ExecuteScalarAsync(ct) ?? false);
+            if (hasActiveFutureReservations && !request.Active)
+                throw new InvalidOperationException("Resource cannot be deactivated while active reservations exist.");
+        }
+
+        const string updateSql = """
+            UPDATE portal.reservation_resources
+            SET name = @name, description = @description, capacity = @capacity,
+                is_active = @active, attributes = @attributes::jsonb, updated_at = now()
+            WHERE tenant_id = @tenant AND id = @resource AND module_key = @module
+            RETURNING id
+            """;
+        await using (var command = new NpgsqlCommand(updateSql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("resource", resourceId);
+            command.Parameters.AddWithValue("module", moduleKey);
+            command.Parameters.AddWithValue("name", request.Name.Trim());
+            command.Parameters.AddWithValue("description", (object?)request.Description ?? DBNull.Value);
+            command.Parameters.AddWithValue("capacity", request.Capacity);
+            command.Parameters.AddWithValue("active", request.Active);
+            command.Parameters.AddWithValue("attributes", request.Attributes?.GetRawText() ?? "{}");
+            if (await command.ExecuteScalarAsync(ct) is not Guid)
+                throw new KeyNotFoundException("Resource was not found in the selected module.");
+        }
+
+        const string policySql = """
+            UPDATE portal.reservation_resource_policies
+            SET maximum_party_size = @capacity, updated_at = now()
+            WHERE tenant_id = @tenant AND resource_id = @resource
+            """;
+        await using (var command = new NpgsqlCommand(policySql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("resource", resourceId);
+            command.Parameters.AddWithValue("capacity", request.Capacity);
+            await command.ExecuteNonQueryAsync(ct);
+        }
+        await transaction.CommitAsync(ct);
+    }
 
     public async Task UpdateModuleSettingsAsync(
         Guid tenantId, Guid communityId, string moduleKey,
