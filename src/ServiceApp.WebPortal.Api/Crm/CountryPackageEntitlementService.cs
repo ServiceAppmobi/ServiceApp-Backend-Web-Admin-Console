@@ -11,7 +11,7 @@ public sealed record CountryPackageAvailability(
     bool Pro,
     bool Enterprise)
 {
-    public bool IsEnabled(string packageCode) => packageCode.Trim().ToLowerInvariant() switch
+    public bool IsEnabled(string? packageCode) => string.IsNullOrWhiteSpace(packageCode) ? false : packageCode.Trim().ToLowerInvariant() switch
     {
         "basic" => Basic,
         "pro" or "professional" => Pro,
