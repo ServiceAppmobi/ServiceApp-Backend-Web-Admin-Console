@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS portal.expiring_documents
     community_crm_id uuid NOT NULL,
     category varchar(24) NOT NULL,
     title varchar(240) NOT NULL,
-    country_code char(2) NOT NULL,
+    country_code varchar(2) NOT NULL,
     issuer varchar(200),
     reference_number varchar(120),
     issued_on date,
@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS portal.expiring_documents
     CONSTRAINT ck_expiring_documents_country CHECK (country_code ~ '^[A-Z]{2}$'),
     CONSTRAINT ck_expiring_documents_offsets CHECK
         (cardinality(reminder_offsets_days) BETWEEN 1 AND 12
-         AND 0 = ALL (SELECT unnest(reminder_offsets_days) WHERE unnest < 0) IS NOT TRUE)
+         AND 0 <= ALL (reminder_offsets_days))
 );
 
 CREATE INDEX IF NOT EXISTS ix_expiring_documents_due
