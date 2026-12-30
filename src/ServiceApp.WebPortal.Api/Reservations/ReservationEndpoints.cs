@@ -82,6 +82,64 @@ public static class ReservationEndpoints
             }
         });
 
+        group.MapPut("/reservation-modules/{moduleKey}/settings", async (
+            Guid tenantId, string moduleKey, UpdateReservationModuleSettingsRequest request,
+            ClaimsPrincipal principal, TenantContextResolver tenantContext,
+            PortalReservationStore store, CancellationToken ct) =>
+        {
+            if (!ReservationModuleCatalog.TryGet(moduleKey, out _))
+                return Results.NotFound(new { error = "Reservation module was not found." });
+            if (!await IsManagerAsync(principal, tenantId, tenantContext, ct))
+                return Results.Forbid();
+            try
+            {
+                await store.UpdateModuleSettingsAsync(
+                    tenantId, tenantId, moduleKey, request.Enabled, request.Policy, ct);
+                return Results.Ok(new { tenantId, moduleKey, enabled = request.Enabled });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (InvalidOperationException)
+            {
+                return DatabaseUnavailable();
+            }
+        });
+
+        group.MapPost("/reservation-modules/{moduleKey}/availability-blocks", async (
+            Guid tenantId, string moduleKey, ReservationAvailabilityBlockRequest request,
+            ClaimsPrincipal principal, TenantContextResolver tenantContext,
+            PortalReservationStore store, CancellationToken ct) =>
+        {
+            if (!ReservationModuleCatalog.TryGet(moduleKey, out _))
+                return Results.NotFound(new { error = "Reservation module was not found." });
+            var subject = principal.FindFirst("sub")?.Value;
+            if (string.IsNullOrWhiteSpace(subject) ||
+                !await IsManagerAsync(principal, tenantId, tenantContext, ct))
+                return Results.Forbid();
+            try
+            {
+                var id = await store.CreateAvailabilityBlockAsync(
+                    tenantId, moduleKey, request, subject, ct);
+                return Results.Created(
+                    $"/api/v1/tenants/{tenantId}/reservation-modules/{moduleKey}/availability-blocks/{id}",
+                    new { id, moduleKey, resourceId = request.ResourceId });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (KeyNotFoundException)
+            {
+                return Results.NotFound(new { error = "Active resource in the selected module was not found." });
+            }
+            catch (InvalidOperationException)
+            {
+                return DatabaseUnavailable();
+            }
+        });
+
         group.MapGet("/reservations", async (
             Guid tenantId, DateTimeOffset from, DateTimeOffset to, string? moduleKey,
             ClaimsPrincipal principal, TenantContextResolver tenantContext,
