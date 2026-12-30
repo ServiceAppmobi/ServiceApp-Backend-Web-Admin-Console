@@ -10,7 +10,7 @@ namespace ServiceApp.WebPortal.Api.Security;
 /// resolved from a trusted server-side identity mapping; it must never come
 /// directly from a browser field or an unverified token claim.
 /// </summary>
-public sealed class DynamicsCrmManagerMembershipQuery(IConfiguration configuration)
+public sealed class DynamicsCrmManagerMembershipQuery(IConfiguration configuration) : IDynamicsCrmManagerMembershipCheck
 {
     private readonly string _connectionString =
         configuration.GetConnectionString("MicrosoftDynamicsCRM") ??
