@@ -46,9 +46,17 @@ These are resident/property relationships. They must not be treated as proof of 
 
 The old application determines administrator capability from its ASP.NET Identity role table (role ID `1`) and combines that with the resident/tenant classification. That role data is in the legacy identity store, not in the CRM account lookups listed above.
 
-The new backend currently has a `TenantContextResolver` abstraction, but no registered implementation of `ITenantMembershipResolver`, no configured Cognito authentication middleware, and no trusted Cognito-subject-to-CRM-Contact mapping. Therefore no new API route can yet safely resolve manager memberships.
+The new backend now has Cognito JWT bearer authentication middleware. It validates the configured User Pool issuer, JWT signature and lifetime, and accepts only access tokens whose `client_id` matches the configured Portal app client; Cognito ID tokens are rejected. Configuration keys are `Authentication:Cognito:Region`, `Authentication:Cognito:UserPoolId`, and `Authentication:Cognito:AppClientId`. If the User Pool or app client is missing or inconsistent with the region, JWT authentication fails closed. The API still has no registered implementation of `ITenantMembershipResolver` and no trusted Cognito-subject-to-CRM-Contact mapping. A Cognito `sub` is an authenticated identity, not a Dynamics Contact GUID. Therefore no new API route can yet safely resolve manager memberships.
 
 A read-only query component, `Security/DynamicsCrmManagerMembershipQuery.cs`, has now been added. It checks the selected Dynamics `account` against the verified primary-contact and nine board-member lookup attributes and has unit tests for the query shape. It accepts a CRM Contact GUID only; it deliberately does not resolve a Cognito subject, is not registered as `ITenantMembershipResolver`, and is not exposed by an API route. It cannot grant access until the trusted identity bridge and per-request authorization pipeline exist.
+
+
+
+## Cognito authentication implementation status
+
+The dedicated API now configures ASP.NET Core JWT bearer validation against the configured Cognito User Pool issuer. `MapInboundClaims` is disabled so the standard Cognito claim names remain available. The API requires `token_use=access`, a non-empty `sub`, and an exact `client_id` match to the Portal app client after cryptographic JWT validation. It does not accept ID tokens or tokens issued to another app client. The authorization policy `PortalCognitoUser` is available for future business endpoints; every new business endpoint must explicitly require it.
+
+This does not complete tenant authorization. No CRM Contact ID is inferred from `sub`, email, phone, or client input. The manager membership query remains disconnected until a trusted server-controlled identity bridge is designed and verified. Existing read-only billing catalog/availability/quote routes remain anonymous because they do not expose tenant records or perform a payment; any future tenant-specific billing or checkout route must require authentication and per-account membership/role checks.
 
 ## Required implementation gate
 
