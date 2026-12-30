@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS portal.reservation_module_settings
     CONSTRAINT ck_reservation_module_lead CHECK (minimum_lead_time_minutes >= 0),
     CONSTRAINT ck_reservation_module_cancel CHECK (cancellation_deadline_minutes >= 0),
     CONSTRAINT ck_reservation_module_policy_version CHECK (policy_version > 0),
+    CONSTRAINT ck_reservation_module_hours_object CHECK (jsonb_typeof(operating_hours) = 'object'),
     CONSTRAINT uq_reservation_module_community UNIQUE (tenant_id, community_crm_id, module_key),
     CONSTRAINT uq_reservation_module_tenant_id UNIQUE (tenant_id, id),
     CONSTRAINT uq_reservation_module_tenant_id_key UNIQUE (tenant_id, id, module_key)
@@ -48,6 +49,7 @@ CREATE TABLE IF NOT EXISTS portal.reservation_resources
     updated_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT ck_reservation_resource_capacity CHECK (capacity > 0),
     CONSTRAINT ck_reservation_resource_exclusive_capacity CHECK (NOT is_exclusive OR capacity = 1),
+    CONSTRAINT ck_reservation_resource_attributes_object CHECK (jsonb_typeof(attributes) = 'object'),
     CONSTRAINT uq_reservation_resource_tenant_id UNIQUE (tenant_id, id),
     CONSTRAINT uq_reservation_resource_module_scope UNIQUE (tenant_id, id, module_key, community_crm_id),
     CONSTRAINT fk_reservation_resource_module FOREIGN KEY (tenant_id, module_settings_id, module_key)
@@ -73,6 +75,7 @@ CREATE TABLE IF NOT EXISTS portal.reservation_resource_policies
     CONSTRAINT ck_resource_policy_max_duration CHECK (maximum_reservation_minutes >= slot_duration_minutes),
     CONSTRAINT ck_resource_policy_buffer CHECK (turnover_buffer_minutes >= 0),
     CONSTRAINT ck_resource_policy_party CHECK (maximum_party_size > 0),
+    CONSTRAINT ck_resource_policy_options_object CHECK (jsonb_typeof(module_options) = 'object'),
     CONSTRAINT uq_resource_policy_tenant_resource UNIQUE (tenant_id, resource_id),
     CONSTRAINT fk_resource_policy_resource FOREIGN KEY (tenant_id, resource_id)
         REFERENCES portal.reservation_resources (tenant_id, id)
@@ -124,6 +127,8 @@ CREATE TABLE IF NOT EXISTS portal.reservations
     CONSTRAINT ck_reservation_status CHECK (status IN
         ('requested', 'confirmed', 'rejected', 'cancelled', 'completed')),
     CONSTRAINT ck_reservation_party_size CHECK (party_size > 0),
+    CONSTRAINT ck_reservation_details_object CHECK (jsonb_typeof(details) = 'object'),
+    CONSTRAINT ck_reservation_idempotency_nonblank CHECK (length(btrim(idempotency_key)) > 0),
     CONSTRAINT ck_reservation_module_key CHECK (module_key IN
         ('pool', 'gym', 'ev_charger', 'guest_parking', 'spa_sauna',
          'courts_fields', 'community_hall', 'grill_garden', 'coworking', 'work_room')),
