@@ -147,6 +147,13 @@ app.MapGet("/api/v1/memberships", async (
             "Portal identity or Dynamics CRM membership integration is not configured.",
             statusCode: StatusCodes.Status503ServiceUnavailable);
     }
+    catch (Exception ex) when (ex is not OperationCanceledException)
+    {
+        // Do not leak Dataverse/Npgsql exception details or connection metadata.
+        return Results.Problem(
+            "The manager membership service is temporarily unavailable.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
 }).RequireAuthorization("PortalCognitoUser");
 
 // Resolve a browser-selected tenant only after rechecking the signed-in
@@ -173,6 +180,13 @@ app.MapGet("/api/v1/tenants/{tenantId:guid}/context", async (
     {
         return Results.Problem(
             "Portal identity or Dynamics CRM membership integration is not configured.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+    catch (Exception ex) when (ex is not OperationCanceledException)
+    {
+        // Keep upstream CRM/database errors generic at the HTTP boundary.
+        return Results.Problem(
+            "The tenant membership service is temporarily unavailable.",
             statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 }).RequireAuthorization("PortalCognitoUser");
