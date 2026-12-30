@@ -4,7 +4,7 @@ namespace ServiceApp.WebPortal.Api.Reservations;
 
 /// <summary>
 /// Tenant-configurable booking rules. Values are supplied by an authorized
-/// manager and persisted by the Portal operational store in a later API slice.
+/// manager and persisted by the dedicated Portal operational store.
 /// </summary>
 public sealed record ReservationPolicy(
     string TimeZoneId,
