@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -119,6 +120,10 @@ public sealed class ManagerMembershipEndpointTests
                 services.AddSingleton(accountDirectory);
                 services.AddSingleton<ITenantMembershipResolver>(
                     tenantMembership ?? new FakeTenantMembershipResolver(false));
+                // JWT signature/issuer/client claim validation is covered by CognitoAccessTokenClaimsTests.
+                // This host-level test isolates the protected route and its CRM/tenant authorization behavior.
+                services.AddAuthorization(options =>
+                    options.AddPolicy("PortalCognitoUser", policy => policy.RequireAuthenticatedUser()));
                 services.AddAuthentication(options =>
                 {
                     options.DefaultAuthenticateScheme = TestAuthHandler.TestScheme;
