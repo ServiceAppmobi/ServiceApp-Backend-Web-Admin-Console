@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ServiceApp.WebPortal.Api.Reservations;
 
 namespace ServiceApp.WebPortal.Api.Tests;
@@ -16,7 +17,8 @@ public sealed class ReservationPolicyRulesTests
             CancellationDeadlineMinutes: 120,
             Capacity: capacity,
             TurnoverBufferMinutes: turnoverBufferMinutes,
-            RequiresApproval: true);
+            RequiresApproval: true,
+            OperatingHours: JsonDocument.Parse("""{"monday":[{"start":"08:00","end":"20:00"}],"tuesday":[{"start":"08:00","end":"20:00"}],"wednesday":[{"start":"08:00","end":"20:00"}],"thursday":[{"start":"08:00","end":"20:00"}],"friday":[{"start":"08:00","end":"20:00"}],"saturday":[{"start":"09:00","end":"18:00"}],"sunday":[]}""").RootElement);
 
     [Theory]
     [InlineData("ev_charger")]
@@ -36,6 +38,32 @@ public sealed class ReservationPolicyRulesTests
         var buffer = module.SupportsTurnoverBuffer ? 10 : 0;
 
         Assert.Empty(ReservationPolicyRules.Validate(module, ValidPolicy(capacity, buffer)));
+    }
+
+    [Fact]
+    public void Missing_operating_hours_are_rejected()
+    {
+        Assert.True(ReservationModuleCatalog.TryGet("work_room", out var module));
+        Assert.NotNull(module);
+
+        var errors = ReservationPolicyRules.Validate(module, ValidPolicy() with { OperatingHours = null });
+
+        Assert.Contains(errors, x => x.Contains("Operating hours", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Invalid_operating_hour_ranges_are_rejected()
+    {
+        Assert.True(ReservationModuleCatalog.TryGet("work_room", out var module));
+        Assert.NotNull(module);
+        using var schedule = JsonDocument.Parse("""{"monday":[{"start":"17:00","end":"09:00"}]}""");
+
+        var errors = ReservationPolicyRules.Validate(module, ValidPolicy() with
+        {
+            OperatingHours = schedule.RootElement
+        });
+
+        Assert.Contains(errors, x => x.Contains("end after start", StringComparison.Ordinal));
     }
 
     [Fact]
