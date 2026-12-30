@@ -61,6 +61,22 @@ public sealed class ManagerMembershipEndpointTests
     }
 
     [Fact]
+    public async Task Membership_endpoint_hides_upstream_exception_details()
+    {
+        await using var factory = CreateAuthenticatedFactory(
+            new FakeIdentityLinks(Guid.NewGuid()),
+            new FakeAccountDirectory([], new HttpRequestException("sensitive CRM connection detail")));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://serviceapp.mobi") });
+
+        using var response = await client.GetAsync("/api/v1/memberships");
+
+        Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("temporarily unavailable", body);
+        Assert.DoesNotContain("sensitive CRM connection detail", body);
+    }
+
+    [Fact]
     public async Task Tenant_context_endpoint_denies_user_without_active_membership()
     {
         var tenantId = Guid.NewGuid();
@@ -94,6 +110,24 @@ public sealed class ManagerMembershipEndpointTests
         Assert.Contains("dynamics_crm_manager_memberships", body);
         Assert.Equal(tenantId, membership.LastTenantId);
         Assert.Equal("test-cognito-subject", membership.LastSubject);
+    }
+
+    [Fact]
+    public async Task Tenant_context_endpoint_hides_upstream_exception_details()
+    {
+        var tenantId = Guid.NewGuid();
+        await using var factory = CreateAuthenticatedFactory(
+            new FakeIdentityLinks(Guid.NewGuid()),
+            new FakeAccountDirectory([]),
+            new FakeTenantMembershipResolver(false, new HttpRequestException("sensitive CRM connection detail")));
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://serviceapp.mobi") });
+
+        using var response = await client.GetAsync($"/api/v1/tenants/{tenantId}/context");
+
+        Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("temporarily unavailable", body);
+        Assert.DoesNotContain("sensitive CRM connection detail", body);
     }
 
     private static WebApplicationFactory<Program> CreateAuthenticatedFactory(
@@ -146,7 +180,7 @@ public sealed class ManagerMembershipEndpointTests
         }
     }
 
-    private sealed class FakeAccountDirectory(IReadOnlyList<Guid> accountIds)
+    private sealed class FakeAccountDirectory(IReadOnlyList<Guid> accountIds, Exception? failure = null)
         : IDynamicsCrmManagerAccountDirectory
     {
         public Guid LastContactId { get; private set; }
@@ -156,11 +190,12 @@ public sealed class ManagerMembershipEndpointTests
             CancellationToken cancellationToken = default)
         {
             LastContactId = trustedCrmContactId;
+            if (failure is not null) throw failure;
             return Task.FromResult(accountIds);
         }
     }
 
-    private sealed class FakeTenantMembershipResolver(bool isMember) : ITenantMembershipResolver
+    private sealed class FakeTenantMembershipResolver(bool isMember, Exception? failure = null) : ITenantMembershipResolver
     {
         public Guid LastTenantId { get; private set; }
         public string? LastSubject { get; private set; }
@@ -172,6 +207,7 @@ public sealed class ManagerMembershipEndpointTests
         {
             LastSubject = subject;
             LastTenantId = tenantId;
+            if (failure is not null) throw failure;
             return Task.FromResult(isMember);
         }
     }
