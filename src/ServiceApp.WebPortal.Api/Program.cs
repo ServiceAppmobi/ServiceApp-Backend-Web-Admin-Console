@@ -141,6 +141,34 @@ app.MapGet("/api/v1/memberships", async (
     }
 }).RequireAuthorization("PortalCognitoUser");
 
+// Resolve a browser-selected tenant only after rechecking the signed-in
+// manager's active relationship in Dynamics CRM on this request.
+app.MapGet("/api/v1/tenants/{tenantId:guid}/context", async (
+    Guid tenantId,
+    System.Security.Claims.ClaimsPrincipal principal,
+    TenantContextResolver tenantContext,
+    CancellationToken ct) =>
+{
+    try
+    {
+        var context = await tenantContext.ResolveAsync(principal, tenantId, ct);
+        return context is null
+            ? Results.Forbid()
+            : Results.Ok(new
+            {
+                tenantId = context.TenantId,
+                membershipStatus = "active",
+                source = "dynamics_crm_manager_memberships"
+            });
+    }
+    catch (InvalidOperationException)
+    {
+        return Results.Problem(
+            "Portal identity or Dynamics CRM membership integration is not configured.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+}).RequireAuthorization("PortalCognitoUser");
+
 Func<PortalStripeCatalogService, CountryPackageEntitlementService, CancellationToken, Task<IResult>> catalogHandler =
     async (catalog, entitlements, ct) =>
     {
