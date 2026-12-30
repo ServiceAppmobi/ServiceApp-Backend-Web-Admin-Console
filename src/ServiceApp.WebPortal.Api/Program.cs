@@ -52,7 +52,7 @@ Func<PortalStripeCatalogService, CountryPackageEntitlementService, CancellationT
                 var enabled = country?.IsEnabled(price.PackageCode) ?? false;
                 return new
                 {
-                    price.CountryCode, country?.CountryName is { Length: > 0 } crmName ? crmName : price.CountryName, price.CountryFlag, price.CurrencyCode,
+                    price.CountryCode, CountryName = country?.CountryName is { Length: > 0 } crmName ? crmName : price.CountryName, price.CountryFlag, price.CurrencyCode,
                     price.PackageCode, price.CatalogVersion, price.MinimumPriceId,
                     price.MinimumAmountMinor, price.UnitPriceId, price.UnitAmountMinor,
                     price.TaxBehavior, price.Interval,
