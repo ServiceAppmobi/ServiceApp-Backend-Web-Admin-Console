@@ -10,7 +10,7 @@ namespace ServiceApp.WebPortal.Api.Security;
 /// resolved from a trusted server-side identity mapping; it must never come
 /// directly from a browser field or an unverified token claim.
 /// </summary>
-public sealed class DynamicsCrmManagerMembershipQuery(IConfiguration configuration) : IDynamicsCrmManagerMembershipCheck
+public sealed class DynamicsCrmManagerMembershipQuery(IConfiguration configuration) : IDynamicsCrmManagerMembershipCheck, IDynamicsCrmManagerAccountDirectory
 {
     private readonly string _connectionString =
         configuration.GetConnectionString("MicrosoftDynamicsCRM") ??
@@ -67,6 +67,81 @@ public sealed class DynamicsCrmManagerMembershipQuery(IConfiguration configurati
             var result = client.RetrieveMultiple(BuildMembershipQuery(trustedCrmContactId, accountId));
             return result.Entities.Count > 0;
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Lists only account IDs where this verified Contact is the primary
+    /// contact or one of the nine board members. Results are paged from CRM.
+    /// </summary>
+    public async Task<IReadOnlyList<Guid>> GetManagerAccountIdsAsync(
+        Guid trustedCrmContactId,
+        CancellationToken cancellationToken = default)
+    {
+        if (trustedCrmContactId == Guid.Empty)
+            return [];
+
+        if (string.IsNullOrWhiteSpace(_connectionString))
+            throw new InvalidOperationException(
+                "The existing MicrosoftDynamicsCRM / CRM_CONNECTION_STRING secret is not configured.");
+
+        return await Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            using var client = new CrmServiceClient(_connectionString);
+            if (!client.IsReady)
+            {
+                var detail = string.IsNullOrWhiteSpace(client.LastCrmError)
+                    ? "No CRM connection details were returned."
+                    : client.LastCrmError;
+                throw new InvalidOperationException("Dynamics CRM connection failed: " + detail);
+            }
+
+            var query = BuildManagerAccountsQuery(trustedCrmContactId);
+            var accountIds = new HashSet<Guid>();
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var page = client.RetrieveMultiple(query);
+                foreach (var entity in page.Entities)
+                {
+                    var id = entity.GetAttributeValue<Guid>("accountid");
+                    if (id != Guid.Empty)
+                        accountIds.Add(id);
+                }
+
+                if (!page.MoreRecords)
+                    break;
+
+                query.PageInfo.PageNumber++;
+                query.PageInfo.PagingCookie = page.PagingCookie;
+            }
+
+            return (IReadOnlyList<Guid>)accountIds.ToArray();
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Exposed for deterministic contract tests; it creates a read-only
+    /// account lookup query and does not contact Dynamics.
+    /// </summary>
+    public static QueryExpression BuildManagerAccountsQuery(Guid crmContactId)
+    {
+        if (crmContactId == Guid.Empty)
+            throw new ArgumentException("A verified CRM Contact ID is required.", nameof(crmContactId));
+
+        var query = new QueryExpression("account")
+        {
+            ColumnSet = new ColumnSet("accountid"),
+            PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
+        };
+
+        var membership = new FilterExpression(LogicalOperator.Or);
+        foreach (var attribute in ManagerContactLookupAttributes)
+            membership.AddCondition(attribute, ConditionOperator.Equal, crmContactId);
+
+        query.Criteria.AddFilter(membership);
+        return query;
     }
 
     /// <summary>
