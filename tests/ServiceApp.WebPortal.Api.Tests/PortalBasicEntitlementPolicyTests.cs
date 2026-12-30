@@ -44,9 +44,9 @@ public sealed class PortalBasicEntitlementPolicyTests
     }
 
     [Fact]
-    public void Basic_has_250_mib_archive_per_billable_unit_and_unlimited_residents()
+    public void Basic_has_250_mb_archive_per_billable_unit_and_unlimited_residents()
     {
-        Assert.Equal(262_144_000L, PortalBasicEntitlementPolicy.IncludedArchiveBytesPerBillableUnit);
+        Assert.Equal(250_000_000L, PortalBasicEntitlementPolicy.IncludedArchiveBytesPerBillableUnit);
         Assert.True(PortalBasicEntitlementPolicy.ResidentsAreUnlimited);
     }
 
