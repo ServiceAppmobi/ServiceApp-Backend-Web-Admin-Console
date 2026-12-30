@@ -42,7 +42,7 @@ public sealed class DynamicsCrmManagerMembershipQueryTests
                 "new_kontaktpodstawowy",
                 "new_iczlonekzarzadu",
                 "new_iiczonekzarzdu",
-                "new_iiiczonekzarzadu",
+                "new_iiiczonekzarzdu",
                 "new_ivczonekzarzdu",
                 "new_vczonekzarzdu",
                 "new_viczonekzarzdu",
