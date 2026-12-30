@@ -1,5 +1,7 @@
 using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
+using Microsoft.Xrm.Sdk.Messages;
+using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Tooling.Connector;
 
 namespace ServiceApp.WebPortal.Api.Security;
@@ -64,6 +66,7 @@ public sealed class DynamicsCrmManagerMembershipQuery(IConfiguration configurati
                 throw new InvalidOperationException("Dynamics CRM connection failed: " + detail);
             }
 
+            ValidateLiveManagerLookupMetadata(client);
             var result = client.RetrieveMultiple(BuildMembershipQuery(trustedCrmContactId, accountId));
             return result.Entities.Count > 0;
         }, cancellationToken);
@@ -97,6 +100,7 @@ public sealed class DynamicsCrmManagerMembershipQuery(IConfiguration configurati
                 throw new InvalidOperationException("Dynamics CRM connection failed: " + detail);
             }
 
+            ValidateLiveManagerLookupMetadata(client);
             var query = BuildManagerAccountsQuery(trustedCrmContactId);
             var accountIds = new HashSet<Guid>();
             while (true)
@@ -119,6 +123,47 @@ public sealed class DynamicsCrmManagerMembershipQuery(IConfiguration configurati
 
             return (IReadOnlyList<Guid>)accountIds.ToArray();
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Validates the configured logical names against the live Dynamics
+    /// account metadata before issuing any manager-membership query. This
+    /// prevents a misspelled or changed lookup field from silently granting
+    /// incomplete access.
+    /// </summary>
+    private static void ValidateLiveManagerLookupMetadata(CrmServiceClient client)
+    {
+        var response = (RetrieveEntityResponse)client.Execute(new RetrieveEntityRequest
+        {
+            LogicalName = "account",
+            EntityFilters = EntityFilters.Attributes,
+            RetrieveAsIfPublished = true
+        });
+
+        var lookupTargets = response.EntityMetadata.Attributes
+            .OfType<LookupAttributeMetadata>()
+            .ToDictionary(
+                attribute => attribute.LogicalName,
+                attribute => attribute.Targets?.Contains("contact", StringComparer.OrdinalIgnoreCase) == true,
+                StringComparer.OrdinalIgnoreCase);
+
+        ValidateManagerLookupMetadata(lookupTargets);
+    }
+
+    /// <summary>
+    /// Pure contract check used by tests. Every configured manager field must
+    /// exist as a lookup targeting Contact in the live account metadata.
+    /// </summary>
+    public static void ValidateManagerLookupMetadata(IReadOnlyDictionary<string, bool> lookupTargetsContact)
+    {
+        foreach (var attribute in ManagerContactLookupAttributes)
+        {
+            if (!lookupTargetsContact.TryGetValue(attribute, out var targetsContact) || !targetsContact)
+            {
+                throw new InvalidOperationException(
+                    $"Dynamics account manager lookup '{attribute}' is missing or is not a Contact lookup. Membership access is disabled until CRM metadata is reconciled.");
+            }
+        }
     }
 
     /// <summary>
