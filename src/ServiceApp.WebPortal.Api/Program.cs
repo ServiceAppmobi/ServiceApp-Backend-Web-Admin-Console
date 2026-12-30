@@ -1,5 +1,8 @@
 using ServiceApp.WebPortal.Api.Billing;
 using ServiceApp.WebPortal.Api.Crm;
+using ServiceApp.WebPortal.Api.Security;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -21,6 +24,59 @@ builder.Services.AddCors(options =>
 });
 
 builder.Services.AddHealthChecks();
+
+// Cognito access-token validation is configured independently from the legacy
+// same-origin Portal session. Missing/mismatched configuration fails closed:
+// no JWT can authenticate until a real Portal User Pool and app client are set.
+var cognitoRegion = builder.Configuration["Authentication:Cognito:Region"] ?? "eu-west-2";
+var cognitoUserPoolId = builder.Configuration["Authentication:Cognito:UserPoolId"];
+var cognitoAppClientId = builder.Configuration["Authentication:Cognito:AppClientId"];
+var cognitoConfigured =
+    !string.IsNullOrWhiteSpace(cognitoUserPoolId) &&
+    !string.IsNullOrWhiteSpace(cognitoAppClientId) &&
+    cognitoUserPoolId.StartsWith(cognitoRegion + "_", StringComparison.Ordinal);
+var cognitoIssuer = cognitoConfigured
+    ? $"https://cognito-idp.{cognitoRegion}.amazonaws.com/{cognitoUserPoolId}"
+    : $"https://cognito-idp.{cognitoRegion}.amazonaws.com/UNCONFIGURED";
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.Authority = cognitoIssuer;
+        options.RequireHttpsMetadata = true;
+        options.MapInboundClaims = false;
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = cognitoIssuer,
+            ValidateAudience = false, // Cognito access tokens use client_id, not aud.
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ClockSkew = TimeSpan.FromMinutes(2)
+        };
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = context =>
+            {
+                if (!cognitoConfigured ||
+                    !CognitoAccessTokenClaims.IsValid(context.Principal, cognitoAppClientId))
+                {
+                    context.Fail("A valid Cognito access token for this Portal app client is required.");
+                }
+                return Task.CompletedTask;
+            }
+        };
+    });
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("PortalCognitoUser", policy =>
+        policy.RequireAuthenticatedUser()
+              .RequireAssertion(context =>
+                  CognitoAccessTokenClaims.IsValid(context.User, cognitoAppClientId)));
+});
+
 builder.Services.AddHttpClient<PortalStripeCatalogService>(client =>
 {
     client.BaseAddress = new Uri("https://api.stripe.com/");
@@ -30,6 +86,8 @@ builder.Services.AddSingleton<CountryPackageEntitlementService>();
 var app = builder.Build();
 
 app.UseCors("WebsiteAndPortal");
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapGet("/health/live", () => Results.Ok(new
 {
@@ -130,6 +188,8 @@ Func<PortalStripeQuoteRequest, PortalStripeCatalogService, CountryPackageEntitle
         }
     };
 
+// Business endpoints must use .RequireAuthorization("PortalCognitoUser") and
+// resolve tenant membership through a trusted CRM identity bridge before access.
 // Read-only Stripe prices are annotated with CRM package availability.
 // Quotes are rejected server-side unless the matching Country field is Yes/true.
 app.MapGet("/billing/catalog", catalogHandler).AllowAnonymous();
