@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS portal.reservation_module_settings
     CONSTRAINT ck_reservation_module_cancel CHECK (cancellation_deadline_minutes >= 0),
     CONSTRAINT ck_reservation_module_policy_version CHECK (policy_version > 0),
     CONSTRAINT uq_reservation_module_community UNIQUE (tenant_id, community_crm_id, module_key),
-    CONSTRAINT uq_reservation_module_tenant_id UNIQUE (tenant_id, id)
+    CONSTRAINT uq_reservation_module_tenant_id UNIQUE (tenant_id, id),
+    CONSTRAINT uq_reservation_module_tenant_id_key UNIQUE (tenant_id, id, module_key)
 );
 
 CREATE TABLE IF NOT EXISTS portal.reservation_resources
@@ -48,8 +49,8 @@ CREATE TABLE IF NOT EXISTS portal.reservation_resources
     CONSTRAINT ck_reservation_resource_capacity CHECK (capacity > 0),
     CONSTRAINT ck_reservation_resource_exclusive_capacity CHECK (NOT is_exclusive OR capacity = 1),
     CONSTRAINT uq_reservation_resource_tenant_id UNIQUE (tenant_id, id),
-    CONSTRAINT fk_reservation_resource_module FOREIGN KEY (tenant_id, module_settings_id)
-        REFERENCES portal.reservation_module_settings (tenant_id, id)
+    CONSTRAINT fk_reservation_resource_module FOREIGN KEY (tenant_id, module_settings_id, module_key)
+        REFERENCES portal.reservation_module_settings (tenant_id, id, module_key)
 );
 
 CREATE INDEX IF NOT EXISTS ix_reservation_resources_tenant_module
