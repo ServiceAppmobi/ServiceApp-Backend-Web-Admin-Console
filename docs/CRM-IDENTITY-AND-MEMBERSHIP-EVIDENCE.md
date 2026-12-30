@@ -1,0 +1,76 @@
+# CRM identity and community-membership evidence
+
+**Status: read-only discovery completed; runtime identity bridge is not yet available.**
+
+This note records evidence found in the existing legacy source repository `ServiceAppmobi/ServiceApp-Backend`. That repository was inspected read-only. No files, databases, services, or mobile API behavior in it were changed.
+
+## Verified legacy identity mapping
+
+The legacy application maps its authenticated ASP.NET Identity user ID to a Dynamics CRM Contact GUID through the `AspNetUserDetails` record:
+
+- `Aspnetuserdetails.userid` maps to SQL column `UserId`.
+- `Aspnetuserdetails.useridcrm` maps to `UserIdCrm`.
+- The old API obtains the logged-in user details from its existing identity/session and then uses `useridcrm` as the Dynamics Contact ID.
+
+This mapping is persisted in the legacy SQL-backed identity store. It is **not** a Dynamics CRM relationship, and it is not evidence that a Cognito `sub`, email address, or browser-provided Contact ID is the same identifier.
+
+## Verified legacy manager/community relationship
+
+The legacy `GetCommunitiesByUser` query returns Dynamics `account` records when the mapped Contact is associated with one of these account lookups:
+
+- `new_contact_account_Kontaktpodstawowy`
+- `new_contact_account_Iczlonekzarzadu`
+- `new_contact_account_IIczlonekzarzdu`
+- `new_contact_account_IIIczlonekzarzadu`
+- `new_contact_account_IVczlonekzarzadu`
+- `new_contact_account_Vczlonekzarzadu`
+- `new_contact_account_VIczlonekzarzadu`
+- `new_contact_account_VIIczlonekzarzadu`
+- `new_contact_account_VIIIczlonekzarzadu`
+- `new_contact_account_IXczlonekzarzadu`
+
+The old `CommunityBelongsToUser` implementation is narrower: it checks the selected account's `new_Kontaktpodstawowy` lookup against the mapped Contact. It does not by itself validate every board-member lookup used by `GetCommunitiesByUser`. The new Portal must use one consistent, explicit role policy and must not silently reduce the set of valid memberships.
+
+## Separate resident relationship — not sufficient for manager access
+
+The legacy resident/community helper also checks:
+
+- Contact `ParentCustomerId` when it references an `account`;
+- `new_lokal.new_Najemca1`, `new_lokal.new_wasciciel`, or `new_lokal.new_wlasciciel2` and the apartment's `new_Wsplnota`.
+
+A separate tenant classifier also checks owner/tenant lookups on `new_piwnica`, `new_lokal`, `new_garaz`, and `new_miejsceparkingowe`.
+
+These are resident/property relationships. They must not be treated as proof of property-manager or board-member authorization.
+
+## Role source in the legacy application
+
+The old application determines administrator capability from its ASP.NET Identity role table (role ID `1`) and combines that with the resident/tenant classification. That role data is in the legacy identity store, not in the CRM account lookups listed above.
+
+The new backend currently has a `TenantContextResolver` abstraction, but no registered implementation of `ITenantMembershipResolver`, no configured Cognito authentication middleware, and no trusted Cognito-subject-to-CRM-Contact mapping. Therefore no new API route can yet safely resolve manager memberships.
+
+## Required implementation gate
+
+Before enabling CRM-backed Portal routes, provide and verify a server-controlled identity bridge that maps the authenticated principal to exactly one CRM Contact ID (or a trusted internal identity record linked to that Contact). It must not be user-editable and must not be inferred from email, phone, `sub`, query parameters, request bodies, or local storage.
+
+Then implement a Dynamics membership resolver that:
+
+1. Resolves the Contact only through that trusted identity bridge.
+2. Queries the selected Dynamics `account` on every request.
+3. Accepts the documented primary-contact and board-member relationships according to an approved role policy.
+4. Separately checks resident/property relationships only for resident-facing permissions.
+5. Returns no access when CRM, identity mapping, or membership data is unavailable.
+6. Revalidates after every account switch; never reuses authorization from a previously selected account.
+
+Do not connect this new backend to the mobile database or copy legacy identity rows into a shadow Portal database. Do not modify the existing mobile backend or its authentication flow as part of this work.
+
+## Source evidence
+
+Read-only source files inspected in `ServiceAppmobi/ServiceApp-Backend`:
+
+- `RoyalApps/Repositories/HomeRepository/HomeRepository.cs`: `GetCommunitiesByUser`, `CommunityBelongsToUser`, `IsUserAdmin`, `GetUserRoles`, `CheckIfUserIsTenant`.
+- `RoyalApps/Areas/api/Repositories/CommunityRepository/CommunityApiRepository.cs`: `GetUserCommunityAccount` and `CheckIfCommunityMember`.
+- `RoyalApps/Areas/api/Repositories/HomeRepository/HomeApiRepository.cs`: `LoggedUserDetails`.
+- `RoyalApps.Data/ModelMaps/AspNetUserDetails.cs` and `RoyalApps.Data.SqlServer/Mapping/AspNetUserDetailsMap.cs`: legacy `UserId` to `UserIdCrm` mapping.
+- `RoyalApps/Areas/api/Controllers/ApiControllerBase.cs`: legacy administrator/resident role decision.
+
+This is source-code evidence, not a live CRM query or a production authorization test.
