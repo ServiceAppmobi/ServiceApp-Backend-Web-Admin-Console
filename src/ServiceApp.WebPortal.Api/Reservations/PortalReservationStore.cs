@@ -249,6 +249,9 @@ public sealed class PortalReservationStore(IConfiguration configuration)
             await command.ExecuteNonQueryAsync(ct);
         }
 
+        await AddConfigurationAuditAsync(connection, transaction, tenantId,
+            request.CommunityId, moduleKey, resourceId, subject, "resource_created",
+            JsonSerializer.Serialize(new { request.Name, request.Capacity }), ct);
         await transaction.CommitAsync(ct);
         return resourceId;
     }
