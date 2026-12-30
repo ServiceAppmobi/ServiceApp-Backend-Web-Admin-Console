@@ -382,15 +382,6 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         Guid tenantId, Guid reservationId, string subject, Guid crmContactId,
         string action, string? reason, CancellationToken ct)
     {
-        var (next, allowed) = action switch
-        {
-            "approve" => ("confirmed", new[] { "requested" }),
-            "reject" => ("rejected", new[] { "requested" }),
-            "cancel" => ("cancelled", new[] { "requested", "confirmed" }),
-            "complete" => ("completed", new[] { "confirmed" }),
-            _ => throw new ArgumentException("Unknown reservation action.")
-        };
-
         await using var connection = await OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(
             System.Data.IsolationLevel.Serializable, ct);
@@ -407,7 +398,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
             var value = await command.ExecuteScalarAsync(ct);
             current = value as string ?? throw new KeyNotFoundException("Reservation was not found.");
         }
-        if (!allowed.Contains(current, StringComparer.Ordinal))
+        if (!ReservationLifecycleRules.TryGetNextStatus(current, action, out var next))
             throw new InvalidOperationException("Reservation state transition is not allowed.");
 
         const string updateSql = """
