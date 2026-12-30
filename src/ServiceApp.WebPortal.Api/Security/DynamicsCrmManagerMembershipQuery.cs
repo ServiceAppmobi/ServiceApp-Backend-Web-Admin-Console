@@ -1,0 +1,97 @@
+using Microsoft.Xrm.Sdk;
+using Microsoft.Xrm.Sdk.Query;
+using Microsoft.Xrm.Tooling.Connector;
+
+namespace ServiceApp.WebPortal.Api.Security;
+
+/// <summary>
+/// Checks the manager/board membership relationships used by the legacy CRM
+/// manager application. The supplied Contact GUID must already have been
+/// resolved from a trusted server-side identity mapping; it must never come
+/// directly from a browser field or an unverified token claim.
+/// </summary>
+public sealed class DynamicsCrmManagerMembershipQuery(IConfiguration configuration)
+{
+    private readonly string _connectionString =
+        configuration.GetConnectionString("MicrosoftDynamicsCRM") ??
+        configuration["MicrosoftDynamicsCRM"] ??
+        configuration["CRM_CONNECTION_STRING"] ??
+        string.Empty;
+
+    // Logical names verified from the generated legacy Dynamics Account model
+    // and HomeRepository.GetCommunitiesByUser.
+    public static IReadOnlyList<string> ManagerContactLookupAttributes { get; } =
+    [
+        "new_kontaktpodstawowy",
+        "new_iczlonekzarzadu",
+        "new_iiczonekzarzdu",
+        "new_iiiczonekzarzdu",
+        "new_ivczonekzarzdu",
+        "new_vczonekzarzdu",
+        "new_viczonekzarzdu",
+        "new_viiczonekzarzdu",
+        "new_viiiczonekzarzdu",
+        "new_ixczonekzarzdu"
+    ];
+
+    /// <summary>
+    /// Verifies that the specified CRM Contact is assigned to the specified
+    /// Dynamics account as primary contact or one of its nine board members.
+    /// This does not resolve identity and does not grant resident permissions.
+    /// </summary>
+    public async Task<bool> IsManagerMemberAsync(
+        Guid trustedCrmContactId,
+        Guid accountId,
+        CancellationToken cancellationToken = default)
+    {
+        if (trustedCrmContactId == Guid.Empty || accountId == Guid.Empty)
+            return false;
+
+        if (string.IsNullOrWhiteSpace(_connectionString))
+            throw new InvalidOperationException(
+                "The existing MicrosoftDynamicsCRM / CRM_CONNECTION_STRING secret is not configured.");
+
+        return await Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            using var client = new CrmServiceClient(_connectionString);
+            if (!client.IsReady)
+            {
+                var detail = string.IsNullOrWhiteSpace(client.LastCrmError)
+                    ? "No CRM connection details were returned."
+                    : client.LastCrmError;
+                throw new InvalidOperationException("Dynamics CRM connection failed: " + detail);
+            }
+
+            var result = client.RetrieveMultiple(BuildMembershipQuery(trustedCrmContactId, accountId));
+            return result.Entities.Count > 0;
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Exposed for deterministic contract tests; it creates a read-only
+    /// account lookup query and does not contact Dynamics.
+    /// </summary>
+    public static QueryExpression BuildMembershipQuery(Guid crmContactId, Guid accountId)
+    {
+        if (crmContactId == Guid.Empty)
+            throw new ArgumentException("A verified CRM Contact ID is required.", nameof(crmContactId));
+        if (accountId == Guid.Empty)
+            throw new ArgumentException("A Dynamics account ID is required.", nameof(accountId));
+
+        var query = new QueryExpression("account")
+        {
+            ColumnSet = new ColumnSet(false),
+            TopCount = 1
+        };
+        query.Criteria.AddCondition("accountid", ConditionOperator.Equal, accountId);
+
+        var membership = new FilterExpression(LogicalOperator.Or);
+        foreach (var attribute in ManagerContactLookupAttributes)
+            membership.AddCondition(attribute, ConditionOperator.Equal, crmContactId);
+
+        query.Criteria.AddFilter(membership);
+        return query;
+    }
+}
