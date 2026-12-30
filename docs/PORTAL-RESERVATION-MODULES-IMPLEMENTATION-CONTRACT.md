@@ -122,6 +122,18 @@ The CRM board/manager relationship alone must not automatically imply every gran
 - Do not merge or deploy this work without separate explicit approval.
 - No production DB migration, role grant, secret/configuration change, CRM write, Stripe write, or AWS change is authorized by this document.
 
+## 11. Implementation progress (branch-only, 2026-12-30)
+
+The following foundation has now been added to this branch:
+
+- `ReservationModuleCatalog` defines ten separate module keys: Pool, Gym and all eight additional modules. Unknown or malformed keys fail closed.
+- The module definitions retain module-specific constraints and distinguish exclusive resources from capacity-based resources and modules with turnover buffers.
+- `ReservationPolicyRules` validates community-configured time zone, slot/max duration, booking horizon, lead/cancellation values, capacity and turnover-buffer compatibility. It deliberately does not invent default operating hours, prices or booking durations.
+- Unit tests cover the complete ten-module register, all eight additional module definitions, unknown keys, exclusive capacity, unsupported turnover buffers and invalid policy values.
+- `database/postgresql/007_reservation_modules_foundation.sql` defines tenant-scoped module settings, resources, resource policies, availability blocks, reservations and audit events. It uses forced RLS and tenant-local context. The resource foreign key also enforces that a resource's module key matches its module settings row.
+
+**Not yet implemented or verified:** API route handlers and authorization for resource/reservation CRUD; PostgreSQL repository/transaction layer; capacity and overlap enforcement under concurrent requests; module-specific validation beyond the initial policy-shape rules; calendar UI; notification integration; real Cognito/CRM/Portal-DB end-to-end tests. The SQL migration is committed but has not been applied to any database. Do not treat the foundation as a finished or production-ready reservation system.
+
 ## 10. Definition of complete
 
 This work is not complete when the modules merely appear in navigation. Completion requires each module to have its own Premium Blue UI/calendar, real backend CRUD and lifecycle operations, persisted policy/resources/reservations, verified tenant/community authorization, module-specific validation, audit history, automated tests, and an end-to-end integration test against approved non-production CRM/Cognito/Portal database resources. The full existing production Portal module inventory must also reach functional parity; this reservation contract does not replace that wider requirement.
