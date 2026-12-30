@@ -1,0 +1,225 @@
+using ServiceApp.WebPortal.Api.Security;
+
+namespace ServiceApp.WebPortal.Api.Reservations;
+
+public static class ReservationEndpoints
+{
+    public static IEndpointRouteBuilder MapReservationEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        var group = endpoints.MapGroup("/api/v1/tenants/{tenantId:guid}")
+            .RequireAuthorization("PortalCognitoUser")
+            .WithTags("Portal reservations");
+
+        group.MapGet("/reservation-modules", async (
+            Guid tenantId, ClaimsPrincipal principal,
+            TenantContextResolver tenantContext, PortalReservationStore store,
+            CancellationToken ct) =>
+        {
+            if (!await IsManagerAsync(principal, tenantId, tenantContext, ct))
+                return Results.Forbid();
+            try
+            {
+                return Results.Ok(new
+                {
+                    tenantId,
+                    modules = ReservationModuleCatalog.All,
+                    configured = await store.GetModulesAsync(tenantId, ct)
+                });
+            }
+            catch (InvalidOperationException)
+            {
+                return DatabaseUnavailable();
+            }
+        });
+
+        group.MapGet("/reservation-modules/{moduleKey}/resources", async (
+            Guid tenantId, string moduleKey, ClaimsPrincipal principal,
+            TenantContextResolver tenantContext, PortalReservationStore store,
+            CancellationToken ct) =>
+        {
+            if (!ReservationModuleCatalog.TryGet(moduleKey, out _))
+                return Results.NotFound(new { error = "Reservation module was not found." });
+            if (!await IsManagerAsync(principal, tenantId, tenantContext, ct))
+                return Results.Forbid();
+            try
+            {
+                return Results.Ok(await store.GetResourcesAsync(tenantId, tenantId, moduleKey, ct));
+            }
+            catch (InvalidOperationException)
+            {
+                return DatabaseUnavailable();
+            }
+        });
+
+        group.MapPost("/reservation-modules/{moduleKey}/resources", async (
+            Guid tenantId, string moduleKey, CreateReservationResourceRequest request,
+            ClaimsPrincipal principal, TenantContextResolver tenantContext,
+            PortalReservationStore store, CancellationToken ct) =>
+        {
+            if (!ReservationModuleCatalog.TryGet(moduleKey, out _))
+                return Results.NotFound(new { error = "Reservation module was not found." });
+            if (!await IsManagerAsync(principal, tenantId, tenantContext, ct))
+                return Results.Forbid();
+            // The currently verified Dynamics account is the community boundary.
+            // A future multi-community tenant needs a separate CRM relationship resolver.
+            if (request.CommunityId != tenantId)
+                return Results.Forbid();
+            try
+            {
+                var id = await store.CreateResourceAsync(tenantId, moduleKey, request, ct);
+                return Results.Created(
+                    $"/api/v1/tenants/{tenantId}/reservation-modules/{moduleKey}/resources/{id}",
+                    new { id, moduleKey, communityId = request.CommunityId });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (InvalidOperationException)
+            {
+                return DatabaseUnavailable();
+            }
+        });
+
+        group.MapGet("/reservations", async (
+            Guid tenantId, DateTimeOffset from, DateTimeOffset to, string? moduleKey,
+            ClaimsPrincipal principal, TenantContextResolver tenantContext,
+            PortalReservationStore store, CancellationToken ct) =>
+        {
+            if (moduleKey is not null && !ReservationModuleCatalog.TryGet(moduleKey, out _))
+                return Results.BadRequest(new { error = "Unknown reservation module." });
+            if (!await IsManagerAsync(principal, tenantId, tenantContext, ct))
+                return Results.Forbid();
+            try
+            {
+                var reservations = await store.GetReservationsAsync(
+                    tenantId, tenantId, moduleKey, from, to, ct);
+                return Results.Ok(new { tenantId, from, to, reservations });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (InvalidOperationException)
+            {
+                return DatabaseUnavailable();
+            }
+        });
+
+        group.MapGet("/reservation-modules/{moduleKey}/availability", async (
+            Guid tenantId, string moduleKey, DateTimeOffset from, DateTimeOffset to,
+            ClaimsPrincipal principal, TenantContextResolver tenantContext,
+            PortalReservationStore store, CancellationToken ct) =>
+        {
+            if (!ReservationModuleCatalog.TryGet(moduleKey, out _))
+                return Results.NotFound(new { error = "Reservation module was not found." });
+            if (!await IsManagerAsync(principal, tenantId, tenantContext, ct))
+                return Results.Forbid();
+            try
+            {
+                var reservations = await store.GetReservationsAsync(
+                    tenantId, tenantId, moduleKey, from, to, ct);
+                var resources = await store.GetResourcesAsync(tenantId, tenantId, moduleKey, ct);
+                return Results.Ok(new { tenantId, moduleKey, from, to, resources, reservations });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (InvalidOperationException)
+            {
+                return DatabaseUnavailable();
+            }
+        });
+
+        group.MapPost("/reservations", async (
+            Guid tenantId, CreateReservationRequest request,
+            ClaimsPrincipal principal, TenantContextResolver tenantContext,
+            ICrmContactIdentityLinkResolver identityLinks,
+            PortalReservationStore store, CancellationToken ct) =>
+        {
+            var subject = principal.FindFirst("sub")?.Value;
+            if (string.IsNullOrWhiteSpace(subject) ||
+                !await IsManagerAsync(principal, tenantId, tenantContext, ct))
+                return Results.Forbid();
+            try
+            {
+                var contactId = await identityLinks.ResolveActiveCrmContactIdAsync(subject, ct);
+                if (contactId is null || contactId == Guid.Empty)
+                    return Results.Forbid();
+                var id = await store.CreateReservationAsync(
+                    tenantId, request.ResourceId, contactId.Value, subject, request, ct);
+                return Results.Created(
+                    $"/api/v1/tenants/{tenantId}/reservations/{id}",
+                    new { id, status = "created_or_existing" });
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (KeyNotFoundException)
+            {
+                return Results.NotFound(new { error = "Reservation resource was not found." });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Conflict(new { error = ex.Message });
+            }
+        });
+
+        foreach (var action in new[] { "approve", "reject", "cancel", "complete" })
+        {
+            var capturedAction = action;
+            group.MapPost($"/reservations/{{reservationId:guid}}/{capturedAction}", async (
+                Guid tenantId, Guid reservationId, ReservationDecisionRequest request,
+                ClaimsPrincipal principal, TenantContextResolver tenantContext,
+                ICrmContactIdentityLinkResolver identityLinks,
+                PortalReservationStore store, CancellationToken ct) =>
+            {
+                var subject = principal.FindFirst("sub")?.Value;
+                if (string.IsNullOrWhiteSpace(subject) ||
+                    !await IsManagerAsync(principal, tenantId, tenantContext, ct))
+                    return Results.Forbid();
+                try
+                {
+                    var contactId = await identityLinks.ResolveActiveCrmContactIdAsync(subject, ct);
+                    if (contactId is null || contactId == Guid.Empty)
+                        return Results.Forbid();
+                    await store.ChangeStatusAsync(
+                        tenantId, reservationId, subject, contactId.Value,
+                        capturedAction, request.Reason, ct);
+                    return Results.Ok(new { reservationId, action = capturedAction });
+                }
+                catch (KeyNotFoundException)
+                {
+                    return Results.NotFound(new { error = "Reservation was not found." });
+                }
+                catch (InvalidOperationException ex)
+                {
+                    return Results.Conflict(new { error = ex.Message });
+                }
+            });
+        }
+
+        return endpoints;
+    }
+
+    private static async Task<bool> IsManagerAsync(
+        ClaimsPrincipal principal, Guid tenantId,
+        TenantContextResolver tenantContext, CancellationToken ct)
+    {
+        try
+        {
+            return await tenantContext.ResolveAsync(principal, tenantId, ct) is not null;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private static IResult DatabaseUnavailable() =>
+        Results.Problem(
+            "Portal reservation storage is not configured or is temporarily unavailable.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+}
