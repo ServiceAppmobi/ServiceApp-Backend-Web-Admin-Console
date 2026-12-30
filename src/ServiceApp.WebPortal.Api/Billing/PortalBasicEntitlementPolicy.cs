@@ -6,7 +6,7 @@ namespace ServiceApp.WebPortal.Api.Billing;
 /// </summary>
 public static class PortalBasicEntitlementPolicy
 {
-    public const long IncludedArchiveBytesPerBillableUnit = 250L * 1024 * 1024;
+    public const long IncludedArchiveBytesPerBillableUnit = 250_000_000L;
     public const bool ResidentsAreUnlimited = true;
 
     private static readonly HashSet<string> IncludedFeatures = new(StringComparer.Ordinal)
