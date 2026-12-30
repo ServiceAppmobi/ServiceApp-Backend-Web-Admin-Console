@@ -69,7 +69,7 @@ public sealed class ReservationSchemaMigrationTests
                 EXECUTE 'CREATE ROLE portal_reservation_runtime_test NOLOGIN NOBYPASSRLS';
               END IF;
             END
-            $do$
+            $do$;
             """;
         await using (var command = new NpgsqlCommand(roleSetup, connection))
             await command.ExecuteNonQueryAsync();
