@@ -23,6 +23,8 @@ public sealed record CreateReservationRequest(
 
 public sealed record ReservationDecisionRequest(string? Reason);
 
+public sealed record UpdateReservationModuleSettingsRequest(bool Enabled, ReservationPolicy Policy);
+
 public sealed record ReservationAvailabilityBlockRequest(
     Guid ResourceId, DateTimeOffset StartsAt, DateTimeOffset EndsAt, string Reason);
 
