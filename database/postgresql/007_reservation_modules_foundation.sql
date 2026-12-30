@@ -162,6 +162,26 @@ CREATE TABLE IF NOT EXISTS portal.reservation_audit_events
         REFERENCES portal.reservations (tenant_id, id)
 );
 
+CREATE TABLE IF NOT EXISTS portal.reservation_configuration_audit_events
+(
+    id uuid PRIMARY KEY,
+    tenant_id uuid NOT NULL,
+    community_crm_id uuid NOT NULL,
+    module_key varchar(40) NOT NULL,
+    resource_id uuid NULL,
+    actor_subject varchar(200) NOT NULL,
+    action varchar(50) NOT NULL,
+    details jsonb NOT NULL DEFAULT '{}'::jsonb,
+    occurred_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT ck_reservation_config_audit_details_object CHECK (jsonb_typeof(details) = 'object'),
+    CONSTRAINT fk_reservation_config_audit_resource FOREIGN KEY (tenant_id, resource_id)
+        REFERENCES portal.reservation_resources (tenant_id, id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_reservation_configuration_audit_history
+    ON portal.reservation_configuration_audit_events
+       (tenant_id, community_crm_id, module_key, occurred_at DESC);
+
 CREATE INDEX IF NOT EXISTS ix_reservation_audit_history
     ON portal.reservation_audit_events (tenant_id, reservation_id, occurred_at);
 
@@ -176,7 +196,8 @@ BEGIN
         'reservation_resource_policies',
         'reservation_availability_blocks',
         'reservations',
-        'reservation_audit_events'
+        'reservation_audit_events',
+        'reservation_configuration_audit_events'
     ]
     LOOP
         EXECUTE format('ALTER TABLE portal.%I ENABLE ROW LEVEL SECURITY', table_name);
@@ -199,6 +220,8 @@ COMMENT ON TABLE portal.reservations IS
     'Tenant-scoped reservation lifecycle. Backend must enforce capacity and overlap transactionally.';
 COMMENT ON TABLE portal.reservation_audit_events IS
     'Append-only audit history for reservation lifecycle and manager decisions.';
+COMMENT ON TABLE portal.reservation_configuration_audit_events IS
+    'Append-only audit history for module policy, resource and availability-block configuration changes.';
 
 -- Runtime implementation requirements (not granted by this migration):
 -- * Use a dedicated non-owner role without BYPASSRLS.
@@ -210,5 +233,5 @@ COMMENT ON TABLE portal.reservation_audit_events IS
 -- * Enforce turnover buffers and availability blocks in that same transaction.
 -- * Exclusive resources also require a database-level overlap constraint or equivalent
 --   transaction-safe locking. Do not rely on a UI availability pre-check.
--- * Keep all six tables tenant-scoped; no query may run outside verified tenant context.
+-- * Keep all seven tables tenant-scoped; no query may run outside verified tenant context.
 -- * This migration does not migrate or replace existing Pool/Gym CRM bookings.
