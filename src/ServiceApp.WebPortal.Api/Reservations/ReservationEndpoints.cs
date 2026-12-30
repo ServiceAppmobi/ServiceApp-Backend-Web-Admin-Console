@@ -227,6 +227,37 @@ public static class ReservationEndpoints
             }
         });
 
+        group.MapDelete("/reservation-modules/{moduleKey}/availability-blocks/{blockId:guid}", async (
+            Guid tenantId, string moduleKey, Guid blockId,
+            ClaimsPrincipal principal, TenantContextResolver tenantContext,
+            PortalReservationStore store, CancellationToken ct) =>
+        {
+            if (!ReservationModuleCatalog.TryGet(moduleKey, out _))
+                return Results.NotFound(new { error = "Reservation module was not found." });
+            var subject = principal.FindFirst("sub")?.Value;
+            if (string.IsNullOrWhiteSpace(subject) ||
+                !await IsManagerAsync(principal, tenantId, tenantContext, ct))
+                return Results.Forbid();
+            try
+            {
+                await store.DeleteAvailabilityBlockAsync(
+                    tenantId, blockId, moduleKey, subject, ct);
+                return Results.NoContent();
+            }
+            catch (KeyNotFoundException)
+            {
+                return Results.NotFound(new { error = "Availability block was not found in the selected module." });
+            }
+            catch (PortalReservationStoreUnavailableException)
+            {
+                return DatabaseUnavailable();
+            }
+            catch (NpgsqlException)
+            {
+                return DatabaseUnavailable();
+            }
+        });
+
         group.MapGet("/reservations", async (
             Guid tenantId, DateTimeOffset from, DateTimeOffset to, string? moduleKey,
             ClaimsPrincipal principal, TenantContextResolver tenantContext,
