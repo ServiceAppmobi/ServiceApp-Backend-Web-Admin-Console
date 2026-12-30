@@ -143,4 +143,46 @@ public sealed class ReservationPolicyRulesTests
 
         Assert.Contains(errors, x => x.Contains("same weekday more than once", StringComparison.Ordinal));
     }
+
+    private static ReservationModulePolicy ValidModulePolicy() =>
+        new(
+            TimeZoneId: "Europe/Madrid",
+            BookingHorizonDays: 45,
+            MinimumLeadTimeMinutes: 30,
+            CancellationDeadlineMinutes: 120,
+            RequiresApproval: true,
+            OperatingHours: JsonDocument.Parse("""{"monday":[{"start":"08:00","end":"20:00"}],"tuesday":[]}""").RootElement);
+
+    [Fact]
+    public void Valid_module_policy_is_accepted_without_resource_level_values()
+    {
+        Assert.True(ReservationModuleCatalog.TryGet("pool", out var module));
+        Assert.NotNull(module);
+
+        Assert.Empty(ReservationPolicyRules.ValidateModuleSettings(module, ValidModulePolicy()));
+    }
+
+    [Fact]
+    public void Module_policy_rejects_invalid_timezone_horizon_and_operating_hours()
+    {
+        Assert.True(ReservationModuleCatalog.TryGet("pool", out var module));
+        Assert.NotNull(module);
+        using var schedule = JsonDocument.Parse("""{"monday":[{"start":"18:00","end":"09:00"}]}""");
+        var invalid = ValidModulePolicy() with
+        {
+            TimeZoneId = "Not/A_Time_Zone",
+            BookingHorizonDays = 0,
+            MinimumLeadTimeMinutes = -1,
+            CancellationDeadlineMinutes = -1,
+            OperatingHours = schedule.RootElement
+        };
+
+        var errors = ReservationPolicyRules.ValidateModuleSettings(module, invalid);
+
+        Assert.Contains(errors, x => x.Contains("time zone", StringComparison.Ordinal));
+        Assert.Contains(errors, x => x.Contains("Booking horizon", StringComparison.Ordinal));
+        Assert.Contains(errors, x => x.Contains("Minimum lead time", StringComparison.Ordinal));
+        Assert.Contains(errors, x => x.Contains("Cancellation deadline", StringComparison.Ordinal));
+        Assert.Contains(errors, x => x.Contains("end after start", StringComparison.Ordinal));
+    }
 }
