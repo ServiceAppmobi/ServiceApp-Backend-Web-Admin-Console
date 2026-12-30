@@ -54,6 +54,34 @@ public sealed class DynamicsCrmManagerMembershipQueryTests
     }
 
     [Fact]
+    public void Manager_account_directory_query_returns_only_account_ids_and_checks_all_ten_roles()
+    {
+        var contactId = Guid.NewGuid();
+
+        var query = DynamicsCrmManagerMembershipQuery.BuildManagerAccountsQuery(contactId);
+
+        Assert.Equal("account", query.EntityName);
+        Assert.Equal(new[] { "accountid" }, query.ColumnSet.Columns);
+        Assert.Equal(5000, query.PageInfo.Count);
+        Assert.Equal(1, query.PageInfo.PageNumber);
+        var managerFilter = Assert.Single(query.Criteria.Filters);
+        Assert.Equal(LogicalOperator.Or, managerFilter.FilterOperator);
+        Assert.Equal(10, managerFilter.Conditions.Count);
+        Assert.All(managerFilter.Conditions, condition =>
+        {
+            Assert.Equal(ConditionOperator.Equal, condition.Operator);
+            Assert.Equal(contactId, condition.Values[0]);
+        });
+    }
+
+    [Fact]
+    public void Manager_account_directory_query_rejects_empty_contact()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            DynamicsCrmManagerMembershipQuery.BuildManagerAccountsQuery(Guid.Empty));
+    }
+
+    [Fact]
     public void Query_rejects_missing_contact_or_account_identity()
     {
         Assert.Throws<ArgumentException>(() =>
