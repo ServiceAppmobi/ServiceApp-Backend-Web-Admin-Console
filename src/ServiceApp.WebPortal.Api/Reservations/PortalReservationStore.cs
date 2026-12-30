@@ -262,19 +262,29 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         await SetTenantContextAsync(connection, transaction, tenantId, ct);
 
         const string activeSql = """
-            SELECT EXISTS (
-              SELECT 1 FROM portal.reservations
-              WHERE tenant_id = @tenant AND resource_id = @resource
-                AND status IN ('requested', 'confirmed')
-                AND ends_at > now())
+            SELECT r.capacity,
+              EXISTS (
+                SELECT 1 FROM portal.reservations b
+                WHERE b.tenant_id = r.tenant_id AND b.resource_id = r.id
+                  AND b.status IN ('requested', 'confirmed')
+                  AND b.ends_at > now())
+            FROM portal.reservation_resources r
+            WHERE r.tenant_id = @tenant AND r.id = @resource AND r.module_key = @module
+            FOR UPDATE
             """;
         await using (var command = new NpgsqlCommand(activeSql, connection, transaction))
         {
             command.Parameters.AddWithValue("tenant", tenantId);
             command.Parameters.AddWithValue("resource", resourceId);
-            var hasActiveFutureReservations = (bool)(await command.ExecuteScalarAsync(ct) ?? false);
-            if (hasActiveFutureReservations && !request.Active)
-                throw new InvalidOperationException("Resource cannot be deactivated while active reservations exist.");
+            command.Parameters.AddWithValue("module", moduleKey);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct))
+                throw new KeyNotFoundException("Resource was not found in the selected module.");
+            var currentCapacity = reader.GetInt32(0);
+            var hasActiveFutureReservations = reader.GetBoolean(1);
+            if (hasActiveFutureReservations && (!request.Active || request.Capacity != currentCapacity))
+                throw new InvalidOperationException(
+                    "Resource cannot be deactivated or have its capacity changed while active reservations exist.");
         }
 
         const string updateSql = """
