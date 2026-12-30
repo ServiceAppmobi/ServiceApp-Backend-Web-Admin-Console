@@ -22,9 +22,8 @@ public sealed record PortalPlanQuote(
     string CatalogVersion);
 
 /// <summary>
-/// Calculates the pre-tax monthly Portal subscription from a server-selected
-/// country/package price. Tax is explicitly exclusive and must be calculated
-/// separately by the configured tax engine.
+/// Calculates the pre-tax monthly Portal subscription from server-selected prices.
+/// Quantity discounts are intentionally disabled until the commercial schedule is approved.
 /// </summary>
 public sealed class PortalPlanPricingPolicy
 {
@@ -64,21 +63,15 @@ public sealed class PortalPlanPricingPolicy
             price.CatalogVersion);
     }
 
+    /// <summary>
+    /// The proposed quantity tiers are not approved for sale. Return zero until an
+    /// approved, versioned commercial schedule is supplied by the billing catalogue.
+    /// </summary>
     public static decimal DiscountRateFor(int billableUnitCount)
     {
         if (billableUnitCount <= 0)
             throw new ArgumentOutOfRangeException(nameof(billableUnitCount));
 
-        return billableUnitCount switch
-        {
-            <= 50 => 0m,
-            <= 100 => 0.05m,
-            <= 250 => 0.08m,
-            <= 500 => 0.12m,
-            <= 1_000 => 0.15m,
-            <= 2_500 => 0.18m,
-            <= 5_000 => 0.20m,
-            _ => 0m // Above 5,000 units requires an individually approved quote.
-        };
+        return 0m;
     }
 }
