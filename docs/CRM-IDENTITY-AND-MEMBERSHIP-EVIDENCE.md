@@ -48,6 +48,8 @@ The old application determines administrator capability from its ASP.NET Identit
 
 The new backend currently has a `TenantContextResolver` abstraction, but no registered implementation of `ITenantMembershipResolver`, no configured Cognito authentication middleware, and no trusted Cognito-subject-to-CRM-Contact mapping. Therefore no new API route can yet safely resolve manager memberships.
 
+A read-only query component, `Security/DynamicsCrmManagerMembershipQuery.cs`, has now been added. It checks the selected Dynamics `account` against the verified primary-contact and nine board-member lookup attributes and has unit tests for the query shape. It accepts a CRM Contact GUID only; it deliberately does not resolve a Cognito subject, is not registered as `ITenantMembershipResolver`, and is not exposed by an API route. It cannot grant access until the trusted identity bridge and per-request authorization pipeline exist.
+
 ## Required implementation gate
 
 Before enabling CRM-backed Portal routes, provide and verify a server-controlled identity bridge that maps the authenticated principal to exactly one CRM Contact ID (or a trusted internal identity record linked to that Contact). It must not be user-editable and must not be inferred from email, phone, `sub`, query parameters, request bodies, or local storage.
