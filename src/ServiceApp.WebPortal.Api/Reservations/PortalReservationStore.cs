@@ -578,19 +578,45 @@ public sealed class PortalReservationStore(IConfiguration configuration)
             System.Data.IsolationLevel.Serializable, ct);
         await SetTenantContextAsync(connection, transaction, tenantId, ct);
         const string selectSql = """
-            SELECT status FROM portal.reservations
-            WHERE tenant_id = @tenant AND id = @id FOR UPDATE
+            SELECT r.status, r.starts_at, r.ends_at, m.cancellation_deadline_minutes,
+                   resource.is_active, m.is_enabled
+            FROM portal.reservations r
+            JOIN portal.reservation_resources resource
+              ON resource.tenant_id = r.tenant_id AND resource.id = r.resource_id
+            JOIN portal.reservation_module_settings m
+              ON m.tenant_id = resource.tenant_id AND m.id = resource.module_settings_id
+            WHERE r.tenant_id = @tenant AND r.id = @id
+            FOR UPDATE OF r
             """;
         string current;
+        DateTimeOffset startsAt;
+        DateTimeOffset endsAt;
+        int cancellationDeadlineMinutes;
+        bool resourceActive;
+        bool moduleEnabled;
         await using (var command = new NpgsqlCommand(selectSql, connection, transaction))
         {
             command.Parameters.AddWithValue("tenant", tenantId);
             command.Parameters.AddWithValue("id", reservationId);
-            var value = await command.ExecuteScalarAsync(ct);
-            current = value as string ?? throw new KeyNotFoundException("Reservation was not found.");
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct))
+                throw new KeyNotFoundException("Reservation was not found.");
+            current = reader.GetString(0);
+            startsAt = reader.GetFieldValue<DateTimeOffset>(1);
+            endsAt = reader.GetFieldValue<DateTimeOffset>(2);
+            cancellationDeadlineMinutes = reader.GetInt32(3);
+            resourceActive = reader.GetBoolean(4);
+            moduleEnabled = reader.GetBoolean(5);
         }
         if (!ReservationLifecycleRules.TryGetNextStatus(current, action, out var next))
             throw new InvalidOperationException("Reservation state transition is not allowed.");
+        if (action == "cancel" &&
+            DateTimeOffset.UtcNow > startsAt.AddMinutes(-cancellationDeadlineMinutes))
+            throw new InvalidOperationException("The cancellation deadline has passed.");
+        if (action == "complete" && DateTimeOffset.UtcNow < endsAt)
+            throw new InvalidOperationException("A reservation cannot be completed before its end time.");
+        if (action == "approve" && (!resourceActive || !moduleEnabled))
+            throw new InvalidOperationException("A disabled resource or module cannot be approved.");
 
         const string updateSql = """
             UPDATE portal.reservations
