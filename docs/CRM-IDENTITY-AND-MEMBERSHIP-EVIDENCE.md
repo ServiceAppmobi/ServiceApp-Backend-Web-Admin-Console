@@ -92,6 +92,8 @@ The attribute logical names are:
 
 The generated model explicitly decorates the Account relationship properties with these `AttributeLogicalName` values and `RelationshipSchemaName` values. This distinction matters: the membership QueryExpression filters by the attribute logical names, not the relationship schema names. A regression test pins the complete ordered list, and a separate metadata contract test requires all ten live CRM attributes to be Lookup fields targeting Contact.
 
+The account-directory paging loop has also been extracted into a deterministic helper and regression-tested for multiple pages, paging-cookie propagation, duplicate IDs, rows without `accountid`, and cancellation before a CRM call. The production implementation still requests only the `accountid` column and retains the ten-field OR membership filter.
+
 This is source-code schema evidence, not proof that the current production Dynamics environment still has identical published metadata. The live metadata check remains mandatory and has not yet been run against production CRM.
 
 ## Required production activation gate
