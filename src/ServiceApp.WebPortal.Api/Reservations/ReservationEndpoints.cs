@@ -180,7 +180,7 @@ public static class ReservationEndpoints
 
         group.MapGet("/reservations", async (
             Guid tenantId, DateTimeOffset from, DateTimeOffset to, string? moduleKey,
-            ClaimsPrincipal principal, TenantContextResolver tenantContext,
+            int page, int pageSize, ClaimsPrincipal principal, TenantContextResolver tenantContext,
             PortalReservationStore store, CancellationToken ct) =>
         {
             if (moduleKey is not null && !ReservationModuleCatalog.TryGet(moduleKey, out _))
@@ -190,7 +190,7 @@ public static class ReservationEndpoints
             try
             {
                 var reservations = await store.GetReservationsAsync(
-                    tenantId, tenantId, moduleKey, from, to, ct);
+                    tenantId, tenantId, moduleKey, from, to, page, pageSize, ct);
                 return Results.Ok(new { tenantId, from, to, reservations });
             }
             catch (ArgumentException ex)
@@ -205,7 +205,7 @@ public static class ReservationEndpoints
 
         group.MapGet("/reservation-modules/{moduleKey}/availability", async (
             Guid tenantId, string moduleKey, DateTimeOffset from, DateTimeOffset to,
-            ClaimsPrincipal principal, TenantContextResolver tenantContext,
+            int page, int pageSize, ClaimsPrincipal principal, TenantContextResolver tenantContext,
             PortalReservationStore store, CancellationToken ct) =>
         {
             if (!ReservationModuleCatalog.TryGet(moduleKey, out _))
@@ -215,10 +215,10 @@ public static class ReservationEndpoints
             try
             {
                 var reservations = await store.GetReservationsAsync(
-                    tenantId, tenantId, moduleKey, from, to, ct);
+                    tenantId, tenantId, moduleKey, from, to, page, pageSize, ct);
                 var resources = await store.GetResourcesAsync(tenantId, tenantId, moduleKey, ct);
                 var blocks = await store.GetAvailabilityBlocksAsync(
-                    tenantId, tenantId, moduleKey, from, to, ct);
+                    tenantId, tenantId, moduleKey, from, to, page, pageSize, ct);
                 return Results.Ok(new { tenantId, moduleKey, from, to, resources, reservations, blocks });
             }
             catch (ArgumentException ex)
