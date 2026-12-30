@@ -34,7 +34,9 @@ public sealed record ReservationDecisionRequest(string? Reason);
 public sealed record RescheduleReservationRequest(
     DateTimeOffset StartsAt, DateTimeOffset EndsAt, int PartySize, string? Reason);
 
-public sealed record UpdateReservationModuleSettingsRequest(bool Enabled, ReservationPolicy Policy);
+public sealed record ReservationModulePolicy(string TimeZoneId, int BookingHorizonDays, int MinimumLeadTimeMinutes, int CancellationDeadlineMinutes, bool RequiresApproval, JsonElement? OperatingHours = null);
+
+public sealed record UpdateReservationModuleSettingsRequest(bool Enabled, ReservationModulePolicy Policy);
 
 public sealed record ReservationAvailabilityBlockRequest(
     Guid ResourceId, DateTimeOffset StartsAt, DateTimeOffset EndsAt, string Reason);
@@ -354,11 +356,11 @@ public sealed class PortalReservationStore(IConfiguration configuration)
 
     public async Task UpdateModuleSettingsAsync(
         Guid tenantId, Guid communityId, string moduleKey,
-        bool enabled, ReservationPolicy policy, string subject, CancellationToken ct)
+        bool enabled, ReservationModulePolicy policy, string subject, CancellationToken ct)
     {
         if (!ReservationModuleCatalog.TryGet(moduleKey, out var module) || module is null)
             throw new ArgumentException("Unknown reservation module.");
-        var errors = ReservationPolicyRules.Validate(module, policy);
+        var errors = ReservationPolicyRules.ValidateModuleSettings(module, policy);
         if (errors.Count > 0) throw new ArgumentException(string.Join(" ", errors));
 
         await using var connection = await OpenAsync(ct);
