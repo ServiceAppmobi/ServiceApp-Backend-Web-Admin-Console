@@ -6,15 +6,16 @@ ALTER TABLE portal.billing_profiles
     ADD COLUMN IF NOT EXISTS tenant_created_at timestamptz;
 
 -- Existing billing profiles are deliberately left NULL: billing_profiles.created_at
--- is not proof of the authoritative Dynamics tenant creation timestamp.
+-- is not proof of the authoritative Dynamics tenant creation timestamp. A controlled
+-- one-time backfill from Dynamics is permitted; after that, the timestamp is immutable.
 ALTER TABLE portal.billing_profiles
     ADD CONSTRAINT ck_billing_profiles_trial_anchor
     CHECK (
-        tenant_created_at IS NULL OR
+        (tenant_created_at IS NULL AND trial_started_at IS NULL AND trial_ends_at IS NULL) OR
         (
-            (trial_started_at IS NULL OR trial_started_at = tenant_created_at) AND
-            (trial_ends_at IS NULL OR trial_ends_at = tenant_created_at + interval '30 days') AND
-            ((trial_started_at IS NULL) = (trial_ends_at IS NULL))
+            tenant_created_at IS NOT NULL AND
+            trial_started_at = tenant_created_at AND
+            trial_ends_at = tenant_created_at + interval '30 days'
         )
     );
 
@@ -27,15 +28,18 @@ BEGIN
         RAISE EXCEPTION 'tenant_created_at must be supplied from the authoritative Dynamics tenant record';
     END IF;
 
-    IF TG_OP = 'UPDATE' AND OLD.tenant_created_at IS DISTINCT FROM NEW.tenant_created_at THEN
+    IF TG_OP = 'UPDATE' AND OLD.tenant_created_at IS NOT NULL
+       AND OLD.tenant_created_at IS DISTINCT FROM NEW.tenant_created_at THEN
         RAISE EXCEPTION 'tenant_created_at is immutable';
     END IF;
 
-    IF NEW.tenant_created_at IS NOT NULL THEN
-        IF NEW.trial_started_at IS DISTINCT FROM NEW.tenant_created_at
-           OR NEW.trial_ends_at IS DISTINCT FROM NEW.tenant_created_at + interval '30 days' THEN
-            RAISE EXCEPTION 'Basic trial must start at tenant creation and end exactly 30 days later';
+    IF NEW.tenant_created_at IS NULL THEN
+        IF NEW.trial_started_at IS NOT NULL OR NEW.trial_ends_at IS NOT NULL THEN
+            RAISE EXCEPTION 'A Basic trial cannot exist without the authoritative tenant creation timestamp';
         END IF;
+    ELSIF NEW.trial_started_at IS DISTINCT FROM NEW.tenant_created_at
+       OR NEW.trial_ends_at IS DISTINCT FROM NEW.tenant_created_at + interval '30 days' THEN
+        RAISE EXCEPTION 'Basic trial must start at tenant creation and end exactly 30 days later';
     END IF;
 
     RETURN NEW;
@@ -65,6 +69,21 @@ CREATE TABLE IF NOT EXISTS portal.subscription_audit_events
 
 CREATE INDEX IF NOT EXISTS ix_subscription_audit_tenant_time
     ON portal.subscription_audit_events (tenant_id, occurred_at DESC);
+
+CREATE OR REPLACE FUNCTION portal.prevent_subscription_audit_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $
+BEGIN
+    RAISE EXCEPTION 'subscription_audit_events is append-only';
+END;
+$;
+
+DROP TRIGGER IF EXISTS trg_subscription_audit_append_only ON portal.subscription_audit_events;
+CREATE TRIGGER trg_subscription_audit_append_only
+    BEFORE UPDATE OR DELETE ON portal.subscription_audit_events
+    FOR EACH ROW
+    EXECUTE FUNCTION portal.prevent_subscription_audit_mutation();
 
 ALTER TABLE portal.subscription_audit_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE portal.subscription_audit_events FORCE ROW LEVEL SECURITY;
