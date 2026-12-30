@@ -14,7 +14,8 @@ public sealed record CreateReservationResourceRequest(
     string? Description,
     int Capacity,
     ReservationPolicy Policy,
-    JsonElement? Attributes);
+    JsonElement? Attributes,
+    JsonElement? ModuleOptions = null);
 
 public sealed record CreateReservationRequest(
     Guid ResourceId,
@@ -112,7 +113,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
             SELECT r.id, r.name, r.description, r.capacity, r.is_exclusive,
                    r.is_active, r.attributes,
                    p.slot_duration_minutes, p.maximum_reservation_minutes,
-                   p.turnover_buffer_minutes, p.maximum_party_size
+                   p.turnover_buffer_minutes, p.maximum_party_size, p.module_options
             FROM portal.reservation_resources r
             JOIN portal.reservation_resource_policies p
               ON p.tenant_id = r.tenant_id AND p.resource_id = r.id
@@ -141,7 +142,8 @@ public sealed class PortalReservationStore(IConfiguration configuration)
                 slotDurationMinutes = reader.GetInt32(7),
                 maximumReservationMinutes = reader.GetInt32(8),
                 turnoverBufferMinutes = reader.GetInt32(9),
-                maximumPartySize = reader.GetInt32(10)
+                maximumPartySize = reader.GetInt32(10),
+                moduleOptions = reader.GetString(11)
             });
         await reader.CloseAsync();
         await transaction.CommitAsync(ct);
@@ -159,7 +161,9 @@ public sealed class PortalReservationStore(IConfiguration configuration)
             (module.RequiresExclusiveResource && request.Capacity != 1))
             throw new ArgumentException("Resource capacity must match the validated module policy.");
 
-        var errors = ReservationPolicyRules.Validate(module, request.Policy);
+        var errors = ReservationPolicyRules.Validate(module, request.Policy).ToList();
+        if (request.ModuleOptions is { ValueKind: not JsonValueKind.Object })
+            errors.Add("Module-specific options must be a JSON object.");
         if (errors.Count > 0) throw new ArgumentException(string.Join(" ", errors));
 
         await using var connection = await OpenAsync(ct);
@@ -229,8 +233,8 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         const string policySql = """
             INSERT INTO portal.reservation_resource_policies
               (id, tenant_id, resource_id, slot_duration_minutes,
-               maximum_reservation_minutes, turnover_buffer_minutes, maximum_party_size)
-            VALUES (@id, @tenant, @resource, @slot, @maximum, @buffer, @party)
+               maximum_reservation_minutes, turnover_buffer_minutes, maximum_party_size, module_options)
+            VALUES (@id, @tenant, @resource, @slot, @maximum, @buffer, @party, @options::jsonb)
             """;
         await using (var command = new NpgsqlCommand(policySql, connection, transaction))
         {
@@ -241,6 +245,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
             command.Parameters.AddWithValue("maximum", request.Policy.MaximumReservationMinutes);
             command.Parameters.AddWithValue("buffer", request.Policy.TurnoverBufferMinutes);
             command.Parameters.AddWithValue("party", request.Policy.Capacity);
+            command.Parameters.AddWithValue("options", request.ModuleOptions?.GetRawText() ?? "{}");
             await command.ExecuteNonQueryAsync(ct);
         }
 
