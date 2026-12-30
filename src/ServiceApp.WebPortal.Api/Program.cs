@@ -31,6 +31,8 @@ builder.Services.AddSingleton<ICrmContactIdentityLinkResolver, PostgresCrmContac
 builder.Services.AddSingleton<DynamicsCrmManagerMembershipQuery>();
 builder.Services.AddSingleton<IDynamicsCrmManagerMembershipCheck>(sp =>
     sp.GetRequiredService<DynamicsCrmManagerMembershipQuery>());
+builder.Services.AddSingleton<IDynamicsCrmManagerAccountDirectory>(sp =>
+    sp.GetRequiredService<DynamicsCrmManagerMembershipQuery>());
 builder.Services.AddSingleton<ITenantMembershipResolver, DynamicsCrmTenantMembershipResolver>();
 builder.Services.AddSingleton<TenantContextResolver>();
 
@@ -105,6 +107,39 @@ app.MapGet("/health/live", () => Results.Ok(new
 })).AllowAnonymous();
 
 app.MapHealthChecks("/health/ready").AllowAnonymous();
+
+// Returns only the authenticated manager's CRM account IDs. The Cognito
+// subject is mapped server-side; no account IDs are accepted from the client.
+app.MapGet("/api/v1/memberships", async (
+    System.Security.Claims.ClaimsPrincipal principal,
+    ICrmContactIdentityLinkResolver identityLinks,
+    IDynamicsCrmManagerAccountDirectory accountDirectory,
+    CancellationToken ct) =>
+{
+    var subject = principal.FindFirst("sub")?.Value;
+    if (string.IsNullOrWhiteSpace(subject))
+        return Results.Forbid();
+
+    try
+    {
+        var contactId = await identityLinks.ResolveActiveCrmContactIdAsync(subject, ct);
+        if (contactId is null || contactId == Guid.Empty)
+            return Results.Forbid();
+
+        var accountIds = await accountDirectory.GetManagerAccountIdsAsync(contactId.Value, ct);
+        return Results.Ok(new
+        {
+            source = "dynamics_crm_manager_memberships",
+            memberships = accountIds.Select(id => new { tenantId = id })
+        });
+    }
+    catch (InvalidOperationException)
+    {
+        return Results.Problem(
+            "Portal identity or Dynamics CRM membership integration is not configured.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+}).RequireAuthorization("PortalCognitoUser");
 
 Func<PortalStripeCatalogService, CountryPackageEntitlementService, CancellationToken, Task<IResult>> catalogHandler =
     async (catalog, entitlements, ct) =>
