@@ -488,6 +488,57 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         return id;
     }
 
+
+    public async Task DeleteAvailabilityBlockAsync(
+        Guid tenantId, Guid blockId, string moduleKey, string subject, CancellationToken ct)
+    {
+        if (blockId == Guid.Empty || string.IsNullOrWhiteSpace(subject))
+            throw new ArgumentException("Availability block and actor are required.");
+        await using var connection = await OpenAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantContextAsync(connection, transaction, tenantId, ct);
+        const string selectSql = """
+            SELECT community_crm_id, resource_id, reason
+            FROM portal.reservation_availability_blocks
+            WHERE tenant_id = @tenant AND id = @block
+            FOR UPDATE
+            """;
+        Guid communityId;
+        Guid resourceId;
+        string reason;
+        await using (var command = new NpgsqlCommand(selectSql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("block", blockId);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct))
+                throw new KeyNotFoundException("Availability block was not found.");
+            communityId = reader.GetGuid(0);
+            resourceId = reader.GetGuid(1);
+            reason = reader.GetString(2);
+        }
+
+        const string deleteSql = """
+            DELETE FROM portal.reservation_availability_blocks b
+            USING portal.reservation_resources r
+            WHERE b.tenant_id = @tenant AND b.id = @block
+              AND r.tenant_id = b.tenant_id AND r.id = b.resource_id
+              AND r.module_key = @module
+            """;
+        await using (var command = new NpgsqlCommand(deleteSql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("block", blockId);
+            command.Parameters.AddWithValue("module", moduleKey);
+            if (await command.ExecuteNonQueryAsync(ct) == 0)
+                throw new KeyNotFoundException("Availability block was not found in the selected module.");
+        }
+        await AddConfigurationAuditAsync(connection, transaction, tenantId,
+            communityId, moduleKey, resourceId, subject, "availability_block_removed",
+            JsonSerializer.Serialize(new { blockId, reason }), ct);
+        await transaction.CommitAsync(ct);
+    }
+
     public async Task<Guid> CreateReservationAsync(
         Guid tenantId, Guid resourceId, Guid crmContactId, string subject,
         CreateReservationRequest request, CancellationToken ct)
