@@ -155,8 +155,11 @@ public sealed class PortalReservationStore(IConfiguration configuration)
     {
         if (!ReservationModuleCatalog.TryGet(moduleKey, out var module) || module is null)
             throw new ArgumentException("Unknown reservation module.");
-        if (request.CommunityId == Guid.Empty || string.IsNullOrWhiteSpace(request.Name))
-            throw new ArgumentException("Community and resource name are required.");
+        if (request.CommunityId == Guid.Empty || string.IsNullOrWhiteSpace(request.Name) ||
+            request.Name.Trim().Length > 200)
+            throw new ArgumentException("Community and a resource name of at most 200 characters are required.");
+        if (request.Attributes is { ValueKind: not JsonValueKind.Object })
+            throw new ArgumentException("Resource attributes must be a JSON object.");
         if (request.Capacity <= 0 || request.Capacity != request.Policy.Capacity ||
             (module.RequiresExclusiveResource && request.Capacity != 1))
             throw new ArgumentException("Resource capacity must match the validated module policy.");
@@ -265,7 +268,9 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         if (!ReservationModuleCatalog.TryGet(moduleKey, out var module) || module is null)
             throw new ArgumentException("Unknown reservation module.");
         if (resourceId == Guid.Empty || string.IsNullOrWhiteSpace(request.Name) ||
-            request.Capacity <= 0 || (module.RequiresExclusiveResource && request.Capacity != 1))
+            request.Name.Trim().Length > 200 || request.Capacity <= 0 ||
+            (module.RequiresExclusiveResource && request.Capacity != 1) ||
+            request.Attributes is { ValueKind: not JsonValueKind.Object })
             throw new ArgumentException("Resource details or capacity are invalid.");
 
         await using var connection = await OpenAsync(ct);
@@ -395,7 +400,8 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         string subject, CancellationToken ct)
     {
         if (request.ResourceId == Guid.Empty || request.EndsAt <= request.StartsAt ||
-            string.IsNullOrWhiteSpace(request.Reason) || string.IsNullOrWhiteSpace(subject))
+            string.IsNullOrWhiteSpace(request.Reason) || request.Reason.Trim().Length > 500 ||
+            string.IsNullOrWhiteSpace(subject) || subject.Length > 200)
             throw new ArgumentException("Resource, valid interval, reason and actor are required.");
         await using var connection = await OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(
@@ -477,7 +483,9 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         CreateReservationRequest request, CancellationToken ct)
     {
         if (resourceId == Guid.Empty || crmContactId == Guid.Empty ||
-            string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(request.IdempotencyKey))
+            string.IsNullOrWhiteSpace(subject) || subject.Length > 200 ||
+            string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 200 ||
+            request.Details is { ValueKind: not JsonValueKind.Object })
             throw new ArgumentException("Reservation identity and idempotency key are required.");
         if (request.EndsAt <= request.StartsAt || request.PartySize <= 0)
             throw new ArgumentException("Reservation interval or party size is invalid.");
