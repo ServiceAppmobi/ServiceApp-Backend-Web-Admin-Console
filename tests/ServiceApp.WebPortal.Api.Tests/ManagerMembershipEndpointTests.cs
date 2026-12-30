@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
@@ -78,7 +79,7 @@ public sealed class ManagerMembershipEndpointTests
                 services.AddSingleton(accountDirectory);
                 services.AddAuthentication(options =>
                 {
-                    options.DefaultAuthenticateScheme = TestAuthHandler.Scheme;
+                    options.DefaultAuthenticateScheme = TestAuthHandler.TestScheme;
                     options.DefaultChallengeScheme = TestAuthHandler.Scheme;
                 }).AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(
                     TestAuthHandler.Scheme, _ => { });
@@ -118,7 +119,7 @@ public sealed class ManagerMembershipEndpointTests
         UrlEncoder encoder)
         : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
-        public const string Scheme = "PortalTest";
+        public const string TestScheme = "PortalTest";
 
         protected override Task<AuthenticateResult> HandleAuthenticateAsync()
         {
@@ -128,9 +129,9 @@ public sealed class ManagerMembershipEndpointTests
                 new Claim("token_use", "access"),
                 new Claim("client_id", "portal-test-client")
             };
-            var identity = new ClaimsIdentity(claims, Scheme);
+            var identity = new ClaimsIdentity(claims, TestScheme);
             var principal = new ClaimsPrincipal(identity);
-            var ticket = new AuthenticationTicket(principal, Scheme);
+            var ticket = new AuthenticationTicket(principal, TestScheme);
             return Task.FromResult(AuthenticateResult.Success(ticket));
         }
     }
