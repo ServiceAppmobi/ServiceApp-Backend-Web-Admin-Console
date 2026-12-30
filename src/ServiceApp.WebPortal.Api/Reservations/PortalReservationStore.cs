@@ -712,9 +712,10 @@ public sealed class PortalReservationStore(IConfiguration configuration)
 
     public async Task<IReadOnlyList<object>> GetAvailabilityBlocksAsync(
         Guid tenantId, Guid communityId, string moduleKey,
-        DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
+        DateTimeOffset from, DateTimeOffset to, int page, int pageSize, CancellationToken ct)
     {
-        if (to <= from || to - from > TimeSpan.FromDays(93))
+        if (to <= from || to - from > TimeSpan.FromDays(93) ||
+            page < 1 || pageSize < 1 || pageSize > 500)
             throw new ArgumentException("Calendar range must be positive and no longer than 93 days.");
         await using var connection = await OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
@@ -729,6 +730,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
               AND r.module_key = @module
               AND b.starts_at < @to AND b.ends_at > @from
             ORDER BY b.starts_at
+            LIMIT @limit OFFSET @offset
             """;
         await using var command = new NpgsqlCommand(sql, connection, transaction);
         command.Parameters.AddWithValue("tenant", tenantId);
@@ -736,6 +738,8 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         command.Parameters.AddWithValue("module", moduleKey);
         command.Parameters.AddWithValue("from", from);
         command.Parameters.AddWithValue("to", to);
+        command.Parameters.AddWithValue("limit", pageSize);
+        command.Parameters.AddWithValue("offset", (page - 1) * pageSize);
         var rows = new List<object>();
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
@@ -756,9 +760,10 @@ public sealed class PortalReservationStore(IConfiguration configuration)
 
     public async Task<IReadOnlyList<object>> GetReservationsAsync(
         Guid tenantId, Guid communityId, string? moduleKey,
-        DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
+        DateTimeOffset from, DateTimeOffset to, int page, int pageSize, CancellationToken ct)
     {
-        if (to <= from || to - from > TimeSpan.FromDays(93))
+        if (to <= from || to - from > TimeSpan.FromDays(93) ||
+            page < 1 || pageSize < 1 || pageSize > 500)
             throw new ArgumentException("Calendar range must be positive and no longer than 93 days.");
         await using var connection = await OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
@@ -771,6 +776,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
               AND starts_at < @to AND ends_at > @from
               AND (@module IS NULL OR module_key = @module)
             ORDER BY starts_at
+            LIMIT @limit OFFSET @offset
             """;
         await using var command = new NpgsqlCommand(sql, connection, transaction);
         command.Parameters.AddWithValue("tenant", tenantId);
@@ -778,6 +784,8 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         command.Parameters.AddWithValue("from", from);
         command.Parameters.AddWithValue("to", to);
         command.Parameters.AddWithValue("module", (object?)moduleKey ?? DBNull.Value);
+        command.Parameters.AddWithValue("limit", pageSize);
+        command.Parameters.AddWithValue("offset", (page - 1) * pageSize);
         var rows = new List<object>();
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct))
