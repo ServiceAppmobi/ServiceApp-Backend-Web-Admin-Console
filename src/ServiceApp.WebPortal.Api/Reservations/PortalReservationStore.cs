@@ -413,10 +413,14 @@ public sealed class PortalReservationStore(IConfiguration configuration)
 
         const string conflictSql = """
             SELECT EXISTS (
-              SELECT 1 FROM portal.reservations
-              WHERE tenant_id = @tenant AND resource_id = @resource
-                AND status IN ('requested', 'confirmed')
-                AND starts_at < @end AND ends_at > @start)
+              SELECT 1
+              FROM portal.reservations r
+              JOIN portal.reservation_resource_policies p
+                ON p.tenant_id = r.tenant_id AND p.resource_id = r.resource_id
+              WHERE r.tenant_id = @tenant AND r.resource_id = @resource
+                AND r.status IN ('requested', 'confirmed')
+                AND r.starts_at < @end + (p.turnover_buffer_minutes * interval '1 minute')
+                AND r.ends_at > @start - (p.turnover_buffer_minutes * interval '1 minute'))
             """;
         await using (var command = new NpgsqlCommand(conflictSql, connection, transaction))
         {
