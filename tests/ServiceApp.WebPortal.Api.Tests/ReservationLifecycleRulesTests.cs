@@ -30,4 +30,24 @@ public sealed class ReservationLifecycleRulesTests
         Assert.False(ReservationLifecycleRules.TryGetNextStatus(current, action, out var next));
         Assert.Equal(string.Empty, next);
     }
+
+    [Theory]
+    [InlineData("approve")]
+    [InlineData("reject")]
+    [InlineData("cancel")]
+    [InlineData("complete")]
+    public void Recognizes_all_supported_actions(string action)
+    {
+        Assert.True(ReservationLifecycleRules.IsSupportedAction(action));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("unknown")]
+    [InlineData("reschedule")]
+    public void Rejects_unknown_actions(string? action)
+    {
+        Assert.False(ReservationLifecycleRules.IsSupportedAction(action));
+    }
 }
