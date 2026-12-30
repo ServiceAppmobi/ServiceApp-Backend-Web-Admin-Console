@@ -17,8 +17,8 @@ public static class ReservationEndpoints
             TenantContextResolver tenantContext, PortalReservationStore store,
             CancellationToken ct) =>
         {
-            if (!await IsManagerAsync(principal, tenantId, tenantContext, ct))
-                return Results.Forbid();
+            var accessFailure = await GetManagerAccessFailureAsync(principal, tenantId, tenantContext, ct);
+            if (accessFailure is not null) return accessFailure;
             try
             {
                 return Results.Ok(new
@@ -49,8 +49,8 @@ public static class ReservationEndpoints
         {
             if (!ReservationModuleCatalog.TryGet(moduleKey, out _))
                 return Results.NotFound(new { error = "Reservation module was not found." });
-            if (!await IsManagerAsync(principal, tenantId, tenantContext, ct))
-                return Results.Forbid();
+            var accessFailure = await GetManagerAccessFailureAsync(principal, tenantId, tenantContext, ct);
+            if (accessFailure is not null) return accessFailure;
             try
             {
                 return Results.Ok(await store.GetResourcesAsync(tenantId, tenantId, moduleKey, ct));
@@ -76,8 +76,8 @@ public static class ReservationEndpoints
         {
             if (!ReservationModuleCatalog.TryGet(moduleKey, out _))
                 return Results.NotFound(new { error = "Reservation module was not found." });
-            if (!await IsManagerAsync(principal, tenantId, tenantContext, ct))
-                return Results.Forbid();
+            var accessFailure = await GetManagerAccessFailureAsync(principal, tenantId, tenantContext, ct);
+            if (accessFailure is not null) return accessFailure;
             // The currently verified Dynamics account is the community boundary.
             // A future multi-community tenant needs a separate CRM relationship resolver.
             if (request.CommunityId != tenantId)
@@ -118,8 +118,8 @@ public static class ReservationEndpoints
         {
             if (!ReservationModuleCatalog.TryGet(moduleKey, out _))
                 return Results.NotFound(new { error = "Reservation module was not found." });
-            if (!await IsManagerAsync(principal, tenantId, tenantContext, ct))
-                return Results.Forbid();
+            var accessFailure = await GetManagerAccessFailureAsync(principal, tenantId, tenantContext, ct);
+            if (accessFailure is not null) return accessFailure;
             var subject = principal.FindFirst("sub")?.Value;
             if (string.IsNullOrWhiteSpace(subject))
                 return Results.Forbid();
@@ -157,8 +157,8 @@ public static class ReservationEndpoints
         {
             if (!ReservationModuleCatalog.TryGet(moduleKey, out _))
                 return Results.NotFound(new { error = "Reservation module was not found." });
-            if (!await IsManagerAsync(principal, tenantId, tenantContext, ct))
-                return Results.Forbid();
+            var accessFailure = await GetManagerAccessFailureAsync(principal, tenantId, tenantContext, ct);
+            if (accessFailure is not null) return accessFailure;
             var subject = principal.FindFirst("sub")?.Value;
             if (string.IsNullOrWhiteSpace(subject))
                 return Results.Forbid();
@@ -194,9 +194,10 @@ public static class ReservationEndpoints
             if (!ReservationModuleCatalog.TryGet(moduleKey, out _))
                 return Results.NotFound(new { error = "Reservation module was not found." });
             var subject = principal.FindFirst("sub")?.Value;
-            if (string.IsNullOrWhiteSpace(subject) ||
-                !await IsManagerAsync(principal, tenantId, tenantContext, ct))
+            if (string.IsNullOrWhiteSpace(subject))
                 return Results.Forbid();
+            var accessFailure = await GetManagerAccessFailureAsync(principal, tenantId, tenantContext, ct);
+            if (accessFailure is not null) return accessFailure;
             try
             {
                 var id = await store.CreateAvailabilityBlockAsync(
@@ -235,9 +236,10 @@ public static class ReservationEndpoints
             if (!ReservationModuleCatalog.TryGet(moduleKey, out _))
                 return Results.NotFound(new { error = "Reservation module was not found." });
             var subject = principal.FindFirst("sub")?.Value;
-            if (string.IsNullOrWhiteSpace(subject) ||
-                !await IsManagerAsync(principal, tenantId, tenantContext, ct))
+            if (string.IsNullOrWhiteSpace(subject))
                 return Results.Forbid();
+            var accessFailure = await GetManagerAccessFailureAsync(principal, tenantId, tenantContext, ct);
+            if (accessFailure is not null) return accessFailure;
             try
             {
                 await store.DeleteAvailabilityBlockAsync(
@@ -266,8 +268,8 @@ public static class ReservationEndpoints
         {
             if (moduleKey is not null && !ReservationModuleCatalog.TryGet(moduleKey, out _))
                 return Results.BadRequest(new { error = "Unknown reservation module." });
-            if (!await IsManagerAsync(principal, tenantId, tenantContext, ct))
-                return Results.Forbid();
+            var accessFailure = await GetManagerAccessFailureAsync(principal, tenantId, tenantContext, ct);
+            if (accessFailure is not null) return accessFailure;
             try
             {
                 var reservations = await store.GetReservationsAsync(
@@ -300,8 +302,8 @@ public static class ReservationEndpoints
         {
             if (!ReservationModuleCatalog.TryGet(moduleKey, out _))
                 return Results.NotFound(new { error = "Reservation module was not found." });
-            if (!await IsManagerAsync(principal, tenantId, tenantContext, ct))
-                return Results.Forbid();
+            var accessFailure = await GetManagerAccessFailureAsync(principal, tenantId, tenantContext, ct);
+            if (accessFailure is not null) return accessFailure;
             try
             {
                 var reservations = await store.GetReservationsAsync(
@@ -336,9 +338,10 @@ public static class ReservationEndpoints
             PortalReservationStore store, CancellationToken ct) =>
         {
             var subject = principal.FindFirst("sub")?.Value;
-            if (string.IsNullOrWhiteSpace(subject) ||
-                !await IsManagerAsync(principal, tenantId, tenantContext, ct))
+            if (string.IsNullOrWhiteSpace(subject))
                 return Results.Forbid();
+            var accessFailure = await GetManagerAccessFailureAsync(principal, tenantId, tenantContext, ct);
+            if (accessFailure is not null) return accessFailure;
             try
             {
                 var contactId = await identityLinks.ResolveActiveCrmContactIdAsync(subject, ct);
@@ -379,9 +382,10 @@ public static class ReservationEndpoints
             PortalReservationStore store, CancellationToken ct) =>
         {
             var subject = principal.FindFirst("sub")?.Value;
-            if (string.IsNullOrWhiteSpace(subject) ||
-                !await IsManagerAsync(principal, tenantId, tenantContext, ct))
+            if (string.IsNullOrWhiteSpace(subject))
                 return Results.Forbid();
+            var accessFailure = await GetManagerAccessFailureAsync(principal, tenantId, tenantContext, ct);
+            if (accessFailure is not null) return accessFailure;
             try
             {
                 var contactId = await identityLinks.ResolveActiveCrmContactIdAsync(subject, ct);
@@ -462,19 +466,32 @@ public static class ReservationEndpoints
         return endpoints;
     }
 
-    private static async Task<bool> IsManagerAsync(
+    private static async Task<IResult?> GetManagerAccessFailureAsync(
         ClaimsPrincipal principal, Guid tenantId,
         TenantContextResolver tenantContext, CancellationToken ct)
     {
         try
         {
-            return await tenantContext.ResolveAsync(principal, tenantId, ct) is not null;
+            return await tenantContext.ResolveAsync(principal, tenantId, ct) is not null
+                ? null
+                : Results.Forbid();
         }
-        catch (InvalidOperationException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            return false;
+            throw;
+        }
+        catch (Exception)
+        {
+            // A CRM/identity dependency failure is not an authorization denial.
+            // Fail closed without disguising an outage as HTTP 403.
+            return MembershipUnavailable();
         }
     }
+
+    private static IResult MembershipUnavailable() =>
+        Results.Problem(
+            "Portal membership verification is temporarily unavailable.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
 
     private static IResult DatabaseUnavailable() =>
         Results.Problem(
