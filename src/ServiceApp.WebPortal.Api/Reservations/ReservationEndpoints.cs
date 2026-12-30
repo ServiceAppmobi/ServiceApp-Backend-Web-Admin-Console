@@ -427,9 +427,10 @@ public static class ReservationEndpoints
                 PortalReservationStore store, CancellationToken ct) =>
             {
                 var subject = principal.FindFirst("sub")?.Value;
-                if (string.IsNullOrWhiteSpace(subject) ||
-                    !await IsManagerAsync(principal, tenantId, tenantContext, ct))
+                if (string.IsNullOrWhiteSpace(subject))
                     return Results.Forbid();
+                var accessFailure = await GetManagerAccessFailureAsync(principal, tenantId, tenantContext, ct);
+                if (accessFailure is not null) return accessFailure;
                 try
                 {
                     var contactId = await identityLinks.ResolveActiveCrmContactIdAsync(subject, ct);
