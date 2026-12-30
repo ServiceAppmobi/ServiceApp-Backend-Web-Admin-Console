@@ -73,6 +73,27 @@ The API now also exposes `GET /api/v1/memberships`, protected by `PortalCognitoU
 
 The active Premium Blue frontend still uses the legacy same-origin session cookie. The new API uses Cognito bearer tokens. There is no session exchange, Cognito frontend activation, production operator linking, production database migration execution, runtime database permission grant, or live CRM connection test. A controlled operator runbook is documented in `docs/COGNITO-CRM-IDENTITY-LINK-OPERATOR-RUNBOOK.md`. The legacy `AspNetUserDetails.UserIdCrm` lookup is evidence of how the old system mapped identities, not permission to connect the new Portal backend to the mobile/legacy identity database. Keep both paths separate until a separately reviewed cutover design is approved.
 
+## Verified Dynamics manager lookup schema
+
+The ten Account → Contact lookup attribute logical names are now cross-checked against the generated CRM model in the legacy repository, `ServiceAppmobi/ServiceApp-Backend`, file `RoyalApps/Models/crm.cs`. The corresponding legacy manager-account selection is `RoyalApps/Repositories/HomeRepository/HomeRepository.cs`, method `GetCommunitiesByUser`, which tests the same primary-contact and nine board-member relationships.
+
+The attribute logical names are:
+
+- `new_kontaktpodstawowy`
+- `new_iczlonekzarzadu`
+- `new_iiczonekzarzdu`
+- `new_iiiczonekzarzdu`
+- `new_ivczonekzarzdu`
+- `new_vczonekzarzdu`
+- `new_viczonekzarzdu`
+- `new_viiczonekzarzdu`
+- `new_viiiczonekzarzdu`
+- `new_ixczonekzarzdu`
+
+The generated model explicitly decorates the Account relationship properties with these `AttributeLogicalName` values and `RelationshipSchemaName` values. This distinction matters: the membership QueryExpression filters by the attribute logical names, not the relationship schema names. A regression test pins the complete ordered list, and a separate metadata contract test requires all ten live CRM attributes to be Lookup fields targeting Contact.
+
+This is source-code schema evidence, not proof that the current production Dynamics environment still has identical published metadata. The live metadata check remains mandatory and has not yet been run against production CRM.
+
 ## Required production activation gate
 
 Before enabling CRM-backed Portal routes, provide and verify a server-controlled identity bridge that maps the authenticated principal to exactly one CRM Contact ID (or a trusted internal identity record linked to that Contact). It must not be user-editable and must not be inferred from email, phone, `sub`, query parameters, request bodies, or local storage.
