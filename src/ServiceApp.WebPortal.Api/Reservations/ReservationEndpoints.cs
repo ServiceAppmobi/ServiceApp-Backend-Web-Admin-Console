@@ -436,9 +436,21 @@ public static class ReservationEndpoints
                         capturedAction, request.Reason, ct);
                     return Results.Ok(new { reservationId, action = capturedAction });
                 }
+                catch (ArgumentException ex)
+                {
+                    return Results.BadRequest(new { error = ex.Message });
+                }
                 catch (KeyNotFoundException)
                 {
                     return Results.NotFound(new { error = "Reservation was not found." });
+                }
+                catch (PortalReservationStoreUnavailableException)
+                {
+                    return DatabaseUnavailable();
+                }
+                catch (NpgsqlException)
+                {
+                    return DatabaseUnavailable();
                 }
                 catch (InvalidOperationException ex)
                 {
