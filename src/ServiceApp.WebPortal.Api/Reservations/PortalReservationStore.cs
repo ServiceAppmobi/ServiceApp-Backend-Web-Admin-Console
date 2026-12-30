@@ -883,6 +883,13 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         Guid tenantId, Guid reservationId, string subject, Guid crmContactId,
         string action, string? reason, CancellationToken ct)
     {
+        if (tenantId == Guid.Empty || reservationId == Guid.Empty || crmContactId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(subject) || subject.Length > 200 ||
+            reason?.Length > 1000 ||
+            !ReservationLifecycleRules.TryGetNextStatus("requested", action, out _))
+            throw new ArgumentException("Reservation decision identity, action or reason is invalid.");
+        reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+
         await using var connection = await OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(
             System.Data.IsolationLevel.Serializable, ct);
@@ -959,7 +966,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         DateTimeOffset from, DateTimeOffset to, int page, int pageSize, CancellationToken ct)
     {
         if (to <= from || to - from > TimeSpan.FromDays(93) ||
-            page < 1 || pageSize < 1 || pageSize > 500)
+            page < 1 || page > 10000 || pageSize < 1 || pageSize > 500)
             throw new ArgumentException("Calendar range must be positive and no longer than 93 days.");
         await using var connection = await OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
@@ -1007,7 +1014,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         DateTimeOffset from, DateTimeOffset to, int page, int pageSize, CancellationToken ct)
     {
         if (to <= from || to - from > TimeSpan.FromDays(93) ||
-            page < 1 || pageSize < 1 || pageSize > 500)
+            page < 1 || page > 10000 || pageSize < 1 || pageSize > 500)
             throw new ArgumentException("Calendar range must be positive and no longer than 93 days.");
         await using var connection = await OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
