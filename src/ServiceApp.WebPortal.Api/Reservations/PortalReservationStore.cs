@@ -21,7 +21,10 @@ public sealed record CreateReservationRequest(
     string IdempotencyKey,
     JsonElement? Details);
 
-public sealed record ReservationDecisionRequest(string? Reason);\n\npublic sealed record ReservationAvailabilityBlockRequest(\n    Guid ResourceId, DateTimeOffset StartsAt, DateTimeOffset EndsAt, string Reason);
+public sealed record ReservationDecisionRequest(string? Reason);
+
+public sealed record ReservationAvailabilityBlockRequest(
+    Guid ResourceId, DateTimeOffset StartsAt, DateTimeOffset EndsAt, string Reason);
 
 /// <summary>
 /// PostgreSQL persistence for the dedicated Portal reservation domain.
