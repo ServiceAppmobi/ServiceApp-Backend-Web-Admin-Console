@@ -113,4 +113,34 @@ public sealed class ReservationPolicyRulesTests
         Assert.Contains(errors, x => x.Contains("Minimum lead time", StringComparison.Ordinal));
         Assert.Contains(errors, x => x.Contains("Cancellation deadline", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void Overlapping_operating_hour_ranges_are_rejected()
+    {
+        Assert.True(ReservationModuleCatalog.TryGet("work_room", out var module));
+        Assert.NotNull(module);
+        using var schedule = JsonDocument.Parse("""{"monday":[{"start":"08:00","end":"12:00"},{"start":"11:30","end":"15:00"}]}""");
+
+        var errors = ReservationPolicyRules.Validate(module, ValidPolicy() with
+        {
+            OperatingHours = schedule.RootElement
+        });
+
+        Assert.Contains(errors, x => x.Contains("cannot overlap", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Duplicate_weekday_keys_with_different_case_are_rejected()
+    {
+        Assert.True(ReservationModuleCatalog.TryGet("work_room", out var module));
+        Assert.NotNull(module);
+        using var schedule = JsonDocument.Parse("""{"monday":[{"start":"08:00","end":"12:00"}],"MONDAY":[{"start":"13:00","end":"17:00"}]}""");
+
+        var errors = ReservationPolicyRules.Validate(module, ValidPolicy() with
+        {
+            OperatingHours = schedule.RootElement
+        });
+
+        Assert.Contains(errors, x => x.Contains("same weekday more than once", StringComparison.Ordinal));
+    }
 }
