@@ -172,6 +172,8 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         await using var connection = await OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantContextAsync(connection, transaction, tenantId, ct);
+        await EnsureNoFutureReservationsForModuleAsync(
+            connection, transaction, tenantId, request.CommunityId, moduleKey, ct);
 
         var moduleId = Guid.NewGuid();
         const string moduleSql = """
@@ -355,6 +357,8 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         await using var connection = await OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         await SetTenantContextAsync(connection, transaction, tenantId, ct);
+        await EnsureNoFutureReservationsForModuleAsync(
+            connection, transaction, tenantId, communityId, moduleKey, ct);
         const string sql = """
             INSERT INTO portal.reservation_module_settings
               (id, tenant_id, community_crm_id, module_key, is_enabled, time_zone_id,
@@ -808,6 +812,31 @@ public sealed class PortalReservationStore(IConfiguration configuration)
     }
 
 
+
+
+    private static async Task EnsureNoFutureReservationsForModuleAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction,
+        Guid tenantId, Guid communityId, string moduleKey, CancellationToken ct)
+    {
+        const string sql = """
+            SELECT EXISTS (
+              SELECT 1
+              FROM portal.reservations r
+              JOIN portal.reservation_resources resource
+                ON resource.tenant_id = r.tenant_id AND resource.id = r.resource_id
+              WHERE r.tenant_id = @tenant AND r.community_crm_id = @community
+                AND resource.module_key = @module
+                AND r.status IN ('requested', 'confirmed')
+                AND r.ends_at > now())
+            """;
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("community", communityId);
+        command.Parameters.AddWithValue("module", moduleKey);
+        if ((bool)(await command.ExecuteScalarAsync(ct) ?? false))
+            throw new InvalidOperationException(
+                "Module policy cannot be changed while future active reservations exist.");
+    }
 
     private static async Task AddConfigurationAuditAsync(
         NpgsqlConnection connection, NpgsqlTransaction transaction,
