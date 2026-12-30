@@ -14,8 +14,9 @@ public sealed class CountryPackageAvailabilityTests
     [InlineData("enterprise", true, true, false, false)]
     [InlineData("unknown", true, true, true, false)]
     [InlineData("", true, true, true, false)]
+    [InlineData(null, true, true, true, false)]
     public void IsEnabled_maps_package_names_to_the_correct_country_flag(
-        string packageCode,
+        string? packageCode,
         bool basic,
         bool pro,
         bool enterprise,
