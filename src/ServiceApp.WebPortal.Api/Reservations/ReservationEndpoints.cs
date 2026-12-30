@@ -180,8 +180,9 @@ public static class ReservationEndpoints
 
         group.MapGet("/reservations", async (
             Guid tenantId, DateTimeOffset from, DateTimeOffset to, string? moduleKey,
-            int page, int pageSize, ClaimsPrincipal principal, TenantContextResolver tenantContext,
-            PortalReservationStore store, CancellationToken ct) =>
+            ClaimsPrincipal principal, TenantContextResolver tenantContext,
+            PortalReservationStore store, CancellationToken ct,
+            int page = 1, int pageSize = 100) =>
         {
             if (moduleKey is not null && !ReservationModuleCatalog.TryGet(moduleKey, out _))
                 return Results.BadRequest(new { error = "Unknown reservation module." });
@@ -205,8 +206,9 @@ public static class ReservationEndpoints
 
         group.MapGet("/reservation-modules/{moduleKey}/availability", async (
             Guid tenantId, string moduleKey, DateTimeOffset from, DateTimeOffset to,
-            int page, int pageSize, ClaimsPrincipal principal, TenantContextResolver tenantContext,
-            PortalReservationStore store, CancellationToken ct) =>
+            ClaimsPrincipal principal, TenantContextResolver tenantContext,
+            PortalReservationStore store, CancellationToken ct,
+            int page = 1, int pageSize = 100) =>
         {
             if (!ReservationModuleCatalog.TryGet(moduleKey, out _))
                 return Results.NotFound(new { error = "Reservation module was not found." });
