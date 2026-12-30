@@ -15,10 +15,13 @@ public static bool IsWithinOperatingHours(
             return false;
 
         using var document = JsonDocument.Parse(operatingHoursJson);
-        var dayKey = localStart.DayOfWeek.ToString().ToLowerInvariant();
-        if (!document.RootElement.TryGetProperty(dayKey, out var ranges) ||
-            ranges.ValueKind != JsonValueKind.Array)
+        var dayKey = localStart.DayOfWeek.ToString();
+        var daySchedule = document.RootElement.EnumerateObject()
+            .FirstOrDefault(property => string.Equals(
+                property.Name, dayKey, StringComparison.OrdinalIgnoreCase));
+        if (daySchedule.Value.ValueKind != JsonValueKind.Array)
             return false;
+        var ranges = daySchedule.Value;
 
         var start = TimeOnly.FromDateTime(localStart.DateTime);
         var end = TimeOnly.FromDateTime(localEnd.DateTime);
