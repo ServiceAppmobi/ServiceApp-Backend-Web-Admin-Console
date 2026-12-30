@@ -30,8 +30,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_portal_identity_link_active_contact
     ON portal.cognito_crm_identity_links (crm_contact_id)
     WHERE revoked_at IS NULL;
 
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON portal.cognito_crm_identity_links FROM PUBLIC;
-GRANT SELECT ON portal.cognito_crm_identity_links TO PUBLIC;
+REVOKE ALL ON portal.cognito_crm_identity_links FROM PUBLIC;
+-- After the dedicated Portal runtime role is provisioned, grant it SELECT only.
+-- Do not grant INSERT/UPDATE/DELETE to the API runtime role.
 
 COMMENT ON TABLE portal.cognito_crm_identity_links IS
     'Operator-verified mapping from Cognito subject to Dynamics CRM Contact GUID. Never self-service or email/phone inferred.';
