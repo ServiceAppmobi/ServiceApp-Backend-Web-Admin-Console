@@ -1,7 +1,5 @@
-using System.Security.Claims;
 using System.Text.Json;
 using Npgsql;
-using NpgsqlTypes;
 
 namespace ServiceApp.WebPortal.Api.Reservations;
 
