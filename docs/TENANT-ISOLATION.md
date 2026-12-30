@@ -8,6 +8,9 @@ Dynamics CRM remains authoritative for communities, buildings, facilities, owner
 
 ## Tenant resolution
 
+Read [CRM identity and community-membership evidence](CRM-IDENTITY-AND-MEMBERSHIP-EVIDENCE.md) before implementing the membership resolver. The legacy manager mapping and resident/property relationships are different; neither Cognito `sub` nor an email address is a verified CRM Contact ID. Until a trusted server-controlled identity bridge is configured, the new API must fail closed.
+
+
 The API must authenticate the caller and resolve their active community membership server-side using the verified identity and existing CRM relationship. A browser-supplied community ID, tenant ID, CRM GUID, URL parameter or request-body field is never sufficient proof of membership.
 
 A user may belong to more than one community. The selected community must be checked against the caller's current memberships and role on every request; switching community context must not preserve authorization from the previous community.
