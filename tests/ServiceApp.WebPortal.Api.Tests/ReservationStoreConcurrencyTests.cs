@@ -1,0 +1,165 @@
+using Microsoft.Extensions.Configuration;
+using Npgsql;
+using ServiceApp.WebPortal.Api.Reservations;
+
+namespace ServiceApp.WebPortal.Api.Tests;
+
+[Collection("PortalPostgres")]
+public sealed class ReservationStoreConcurrencyTests
+{
+    [Fact]
+    public async Task Concurrent_requests_cannot_overbook_an_exclusive_resource()
+    {
+        var connectionString = Environment.GetEnvironmentVariable(
+            "PORTAL_IDENTITY_TEST_CONNECTION_STRING");
+        if (string.IsNullOrWhiteSpace(connectionString))
+            return;
+
+        var migrationPath = FindRepositoryFile(
+            Path.Combine("database", "postgresql", "007_reservation_modules_foundation.sql"));
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using (var migration = new NpgsqlCommand(
+            await File.ReadAllTextAsync(migrationPath), connection))
+            await migration.ExecuteNonQueryAsync();
+
+        var tenantId = Guid.NewGuid();
+        var communityId = Guid.NewGuid();
+        var moduleId = Guid.NewGuid();
+        var resourceId = Guid.NewGuid();
+        var resourcePolicyId = Guid.NewGuid();
+        var contactId = Guid.NewGuid();
+        var subject = "ci-reservation-concurrency-test";
+        try
+        {
+            const string seedSql = """
+                INSERT INTO portal.reservation_module_settings
+                  (id, tenant_id, community_crm_id, module_key, is_enabled, time_zone_id,
+                   operating_hours, booking_horizon_days, minimum_lead_time_minutes,
+                   cancellation_deadline_minutes, requires_approval)
+                VALUES (@module, @tenant, @community, 'ev_charger', true, 'Europe/Madrid',
+                        '{"monday":[{"start":"00:00","end":"23:59"}],
+                          "tuesday":[{"start":"00:00","end":"23:59"}],
+                          "wednesday":[{"start":"00:00","end":"23:59"}],
+                          "thursday":[{"start":"00:00","end":"23:59"}],
+                          "friday":[{"start":"00:00","end":"23:59"}],
+                          "saturday":[{"start":"00:00","end":"23:59"}],
+                          "sunday":[{"start":"00:00","end":"23:59"}]}'::jsonb,
+                        30, 0, 0, true)
+                """;
+            await using (var command = new NpgsqlCommand(seedSql, connection))
+            {
+                command.Parameters.AddWithValue("module", moduleId);
+                command.Parameters.AddWithValue("tenant", tenantId);
+                command.Parameters.AddWithValue("community", communityId);
+                await command.ExecuteNonQueryAsync();
+            }
+
+            const string resourceSql = """
+                INSERT INTO portal.reservation_resources
+                  (id, tenant_id, community_crm_id, module_settings_id, module_key,
+                   name, capacity, is_exclusive)
+                VALUES (@resource, @tenant, @community, @module, 'ev_charger',
+                        'Concurrency test charger', 1, true)
+                """;
+            await using (var command = new NpgsqlCommand(resourceSql, connection))
+            {
+                command.Parameters.AddWithValue("resource", resourceId);
+                command.Parameters.AddWithValue("tenant", tenantId);
+                command.Parameters.AddWithValue("community", communityId);
+                command.Parameters.AddWithValue("module", moduleId);
+                await command.ExecuteNonQueryAsync();
+            }
+
+            const string policySql = """
+                INSERT INTO portal.reservation_resource_policies
+                  (id, tenant_id, resource_id, slot_duration_minutes,
+                   maximum_reservation_minutes, turnover_buffer_minutes, maximum_party_size)
+                VALUES (@id, @tenant, @resource, 30, 120, 0, 1)
+                """;
+            await using (var command = new NpgsqlCommand(policySql, connection))
+            {
+                command.Parameters.AddWithValue("id", resourcePolicyId);
+                command.Parameters.AddWithValue("tenant", tenantId);
+                command.Parameters.AddWithValue("resource", resourceId);
+                await command.ExecuteNonQueryAsync();
+            }
+
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:PortalDatabase"] = connectionString
+                })
+                .Build();
+            var store = new PortalReservationStore(configuration);
+            var startsAt = DateTimeOffset.UtcNow.Date.AddDays(2).AddHours(12);
+            var endsAt = startsAt.AddMinutes(30);
+
+            async Task<bool> TryCreateAsync(string idempotencyKey)
+            {
+                try
+                {
+                    await store.CreateReservationAsync(
+                        tenantId, resourceId, contactId, subject,
+                        new CreateReservationRequest(
+                            resourceId, startsAt, endsAt, 1, idempotencyKey, null),
+                        CancellationToken.None);
+                    return true;
+                }
+                catch (Exception ex) when (
+                    ex is InvalidOperationException ||
+                    ex is PostgresException { SqlState: PostgresErrorCodes.SerializationFailure })
+                {
+                    return false;
+                }
+            }
+
+            var results = await Task.WhenAll(
+                TryCreateAsync("ci-concurrency-a-" + Guid.NewGuid()),
+                TryCreateAsync("ci-concurrency-b-" + Guid.NewGuid()));
+
+            Assert.Single(results.Where(x => x));
+
+            await using var countCommand = new NpgsqlCommand(
+                "SELECT count(*) FROM portal.reservations WHERE tenant_id = @tenant AND resource_id = @resource",
+                connection);
+            countCommand.Parameters.AddWithValue("tenant", tenantId);
+            countCommand.Parameters.AddWithValue("resource", resourceId);
+            Assert.Equal(1, Convert.ToInt32(await countCommand.ExecuteScalarAsync()));
+        }
+        finally
+        {
+            await using var cleanup = new NpgsqlCommand("""
+                DELETE FROM portal.reservation_configuration_audit_events
+                  WHERE tenant_id = @tenant AND resource_id = @resource;
+                DELETE FROM portal.reservation_audit_events
+                  WHERE tenant_id = @tenant
+                    AND reservation_id IN (SELECT id FROM portal.reservations WHERE tenant_id = @tenant AND resource_id = @resource);
+                DELETE FROM portal.reservations WHERE tenant_id = @tenant AND resource_id = @resource;
+                DELETE FROM portal.reservation_availability_blocks WHERE tenant_id = @tenant AND resource_id = @resource;
+                DELETE FROM portal.reservation_resource_policies WHERE tenant_id = @tenant AND resource_id = @resource;
+                DELETE FROM portal.reservation_resources WHERE tenant_id = @tenant AND id = @resource;
+                DELETE FROM portal.reservation_module_settings WHERE tenant_id = @tenant AND id = @module;
+                """, connection);
+            cleanup.Parameters.AddWithValue("tenant", tenantId);
+            cleanup.Parameters.AddWithValue("resource", resourceId);
+            cleanup.Parameters.AddWithValue("module", moduleId);
+            await cleanup.ExecuteNonQueryAsync();
+        }
+    }
+
+    private static string FindRepositoryFile(string relativePath)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            var candidate = Path.Combine(directory.FullName, relativePath);
+            if (File.Exists(candidate))
+                return candidate;
+            directory = directory.Parent;
+        }
+
+        throw new FileNotFoundException(
+            $"Could not locate repository file '{relativePath}' from the test output directory.");
+    }
+}
