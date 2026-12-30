@@ -92,7 +92,7 @@ public sealed class ReservationStoreConcurrencyTests
                 })
                 .Build();
             var store = new PortalReservationStore(configuration);
-            var startsAt = DateTimeOffset.UtcNow.Date.AddDays(2).AddHours(12);
+            var startsAt = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(2).AddHours(12), TimeSpan.Zero);
             var endsAt = startsAt.AddMinutes(30);
 
             async Task<bool> TryCreateAsync(string idempotencyKey)
