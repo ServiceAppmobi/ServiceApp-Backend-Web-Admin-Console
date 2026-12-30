@@ -65,7 +65,9 @@ Migration `database/postgresql/006_cognito_crm_identity_links.sql` creates a Por
 
 `PostgresCrmContactIdentityLinkResolver` reads exactly one verified, non-revoked link. Missing links return no identity; duplicate rows or missing database configuration fail closed. No self-service linking endpoint exists. Links must be created by an approved operator workflow after identity proofing, and revoked by an operator-controlled process. Do not populate links by matching email, phone, Cognito username, or user-supplied Contact GUID.
 
-`DynamicsCrmTenantMembershipResolver` then checks the resolved Contact against the selected Dynamics account on each resolution. Blank subjects, empty account IDs, missing identity links, and negative CRM membership results deny access. The resolver is registered but no business route currently invokes it. Each future tenant route must use `TenantContextResolver` after Cognito authorization and before any tenant-scoped read/write.
+`DynamicsCrmTenantMembershipResolver` checks the resolved Contact against the selected Dynamics account on each resolution. Blank subjects, empty account IDs, missing identity links, and negative CRM membership results deny access. It is registered as `ITenantMembershipResolver` and is ready for use through `TenantContextResolver` by tenant-specific business routes.
+
+The API now also exposes `GET /api/v1/memberships`, protected by `PortalCognitoUser`. It reads the validated Cognito `sub`, resolves the operator-verified CRM Contact link server-side, and returns only the account IDs where that Contact is the primary contact or one of the nine board members. The CRM query is paginated and returns only `accountid`; it does not accept a user-supplied Contact ID or copy account data. Missing identity links return 403; missing database/CRM configuration returns 503. Each future tenant-specific read/write must still use `TenantContextResolver` to recheck membership for the requested account.
 
 ## Remaining identity cutover blocker
 
