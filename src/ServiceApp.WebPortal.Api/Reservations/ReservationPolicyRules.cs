@@ -126,6 +126,77 @@ public static class ReservationPolicyRules
         return errors;
     }
 
+    public static IReadOnlyList<string> ValidateModuleSettings(
+        ReservationModuleDefinition module,
+        ReservationModulePolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(policy);
+        var errors = new List<string>();
+
+        if (string.IsNullOrWhiteSpace(policy.TimeZoneId) || !IsKnownTimeZone(policy.TimeZoneId))
+            errors.Add("A valid IANA community time zone is required.");
+        if (policy.BookingHorizonDays <= 0)
+            errors.Add("Booking horizon must be greater than zero.");
+        if (policy.MinimumLeadTimeMinutes < 0)
+            errors.Add("Minimum lead time cannot be negative.");
+        if (policy.CancellationDeadlineMinutes < 0)
+            errors.Add("Cancellation deadline cannot be negative.");
+
+        if (policy.OperatingHours is not { ValueKind: JsonValueKind.Object })
+        {
+            errors.Add("Operating hours must be supplied as a weekday schedule object.");
+            return errors;
+        }
+
+        var seenDays = new HashSet<DayOfWeek>();
+        foreach (var day in policy.OperatingHours.Value.EnumerateObject())
+        {
+            if (!Enum.TryParse<DayOfWeek>(day.Name, true, out var weekday) ||
+                day.Value.ValueKind != JsonValueKind.Array)
+            {
+                errors.Add("Operating hours must use weekday names with arrays of time ranges.");
+                break;
+            }
+            if (!seenDays.Add(weekday))
+            {
+                errors.Add("Operating hours cannot define the same weekday more than once.");
+                break;
+            }
+
+            var ranges = new List<(TimeOnly Start, TimeOnly End)>();
+            foreach (var range in day.Value.EnumerateArray())
+            {
+                if (range.ValueKind != JsonValueKind.Object ||
+                    !range.TryGetProperty("start", out var start) ||
+                    !range.TryGetProperty("end", out var end) ||
+                    start.ValueKind != JsonValueKind.String ||
+                    end.ValueKind != JsonValueKind.String ||
+                    !TimeOnly.TryParse(start.GetString(), out var startTime) ||
+                    !TimeOnly.TryParse(end.GetString(), out var endTime) ||
+                    endTime <= startTime)
+                {
+                    errors.Add("Each operating-hours range must contain valid start/end times with end after start.");
+                    break;
+                }
+                ranges.Add((startTime, endTime));
+            }
+            if (errors.Count > 0) break;
+
+            var ordered = ranges.OrderBy(x => x.Start).ToArray();
+            for (var index = 1; index < ordered.Length; index++)
+            {
+                if (ordered[index].Start < ordered[index - 1].End)
+                {
+                    errors.Add("Operating-hours ranges for a weekday cannot overlap.");
+                    break;
+                }
+            }
+            if (errors.Count > 0) break;
+        }
+        return errors;
+    }
+
     private static bool IsKnownTimeZone(string timeZoneId)
     {
         try
