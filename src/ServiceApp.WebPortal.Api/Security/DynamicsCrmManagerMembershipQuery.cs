@@ -102,26 +102,10 @@ public sealed class DynamicsCrmManagerMembershipQuery(IConfiguration configurati
 
             ValidateLiveManagerLookupMetadata(client);
             var query = BuildManagerAccountsQuery(trustedCrmContactId);
-            var accountIds = new HashSet<Guid>();
-            while (true)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var page = client.RetrieveMultiple(query);
-                foreach (var entity in page.Entities)
-                {
-                    var id = entity.GetAttributeValue<Guid>("accountid");
-                    if (id != Guid.Empty)
-                        accountIds.Add(id);
-                }
-
-                if (!page.MoreRecords)
-                    break;
-
-                query.PageInfo.PageNumber++;
-                query.PageInfo.PagingCookie = page.PagingCookie;
-            }
-
-            return (IReadOnlyList<Guid>)accountIds.ToArray();
+            return ReadAllManagerAccountIds(
+                query,
+                client.RetrieveMultiple,
+                cancellationToken);
         }, cancellationToken);
     }
 
@@ -164,6 +148,51 @@ public sealed class DynamicsCrmManagerMembershipQuery(IConfiguration configurati
                     $"Dynamics account manager lookup '{attribute}' is missing or is not a Contact lookup. Membership access is disabled until CRM metadata is reconciled.");
             }
         }
+    }
+
+    /// <summary>
+    /// Reads every page of a manager-account query. Kept separate from the
+    /// SDK client so paging-cookie propagation, duplicate IDs and malformed
+    /// rows can be tested without a live CRM connection.
+    /// </summary>
+    public static IReadOnlyList<Guid> ReadAllManagerAccountIds(
+        QueryExpression query,
+        Func<QueryExpression, EntityCollection> retrievePage,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(retrievePage);
+
+        if (!string.Equals(query.EntityName, "account", StringComparison.OrdinalIgnoreCase) ||
+            !query.ColumnSet.Columns.Contains("accountid", StringComparer.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException(
+                "A manager account query selecting accountid is required.",
+                nameof(query));
+        }
+
+        var accountIds = new HashSet<Guid>();
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var page = retrievePage(query)
+                ?? throw new InvalidOperationException("Dynamics CRM returned an empty page response.");
+
+            foreach (var entity in page.Entities)
+            {
+                var id = entity.GetAttributeValue<Guid>("accountid");
+                if (id != Guid.Empty)
+                    accountIds.Add(id);
+            }
+
+            if (!page.MoreRecords)
+                break;
+
+            query.PageInfo.PageNumber++;
+            query.PageInfo.PagingCookie = page.PagingCookie;
+        }
+
+        return accountIds.ToArray();
     }
 
     /// <summary>
