@@ -8,7 +8,7 @@ public sealed class PortalDocumentReminderPolicyTests
     public void Basic_UsesEmailOnly()
     {
         Assert.Equal(
-            [PortalDocumentReminderChannel.Email],
+            new[] { PortalDocumentReminderChannel.Email },
             PortalDocumentReminderPolicy.GetChannels(PortalSubscriptionPlan.Basic));
         Assert.False(PortalDocumentReminderPolicy.AllowsBulkReminders(PortalSubscriptionPlan.Basic));
     }
@@ -19,7 +19,7 @@ public sealed class PortalDocumentReminderPolicyTests
     public void PaidPlans_AllowSmsAndBulkReminders(PortalSubscriptionPlan plan)
     {
         Assert.Equal(
-            [PortalDocumentReminderChannel.Email, PortalDocumentReminderChannel.Sms],
+            new[] { PortalDocumentReminderChannel.Email, PortalDocumentReminderChannel.Sms },
             PortalDocumentReminderPolicy.GetChannels(plan));
         Assert.True(PortalDocumentReminderPolicy.AllowsBulkReminders(plan));
     }
