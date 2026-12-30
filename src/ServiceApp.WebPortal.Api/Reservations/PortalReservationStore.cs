@@ -161,9 +161,9 @@ public sealed class PortalReservationStore(IConfiguration configuration)
             INSERT INTO portal.reservation_module_settings
               (id, tenant_id, community_crm_id, module_key, is_enabled, time_zone_id,
                booking_horizon_days, minimum_lead_time_minutes,
-               cancellation_deadline_minutes, requires_approval)
+               cancellation_deadline_minutes, requires_approval, operating_hours)
             VALUES (@id, @tenant, @community, @module, true, @timezone,
-                    @horizon, @lead, @cancel, @approval)
+                    @horizon, @lead, @cancel, @approval, @hours::jsonb)
             ON CONFLICT (tenant_id, community_crm_id, module_key)
             DO UPDATE SET updated_at = now()
             RETURNING id
@@ -179,6 +179,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
             command.Parameters.AddWithValue("lead", request.Policy.MinimumLeadTimeMinutes);
             command.Parameters.AddWithValue("cancel", request.Policy.CancellationDeadlineMinutes);
             command.Parameters.AddWithValue("approval", request.Policy.RequiresApproval);
+            command.Parameters.AddWithValue("hours", request.Policy.OperatingHours?.GetRawText() ?? "{}");
             moduleId = (Guid)(await command.ExecuteScalarAsync(ct)
                 ?? throw new InvalidOperationException("Could not create reservation module settings."));
         }
@@ -247,7 +248,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
             SELECT r.community_crm_id, r.module_key, r.capacity, r.is_active,
                    m.is_enabled, m.time_zone_id, m.booking_horizon_days,
                    m.minimum_lead_time_minutes, m.requires_approval,
-                   p.slot_duration_minutes, p.maximum_reservation_minutes,
+                   m.operating_hours, p.slot_duration_minutes, p.maximum_reservation_minutes,
                    p.turnover_buffer_minutes, p.maximum_party_size
             FROM portal.reservation_resources r
             JOIN portal.reservation_module_settings m
@@ -262,6 +263,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         int capacity, horizon, lead, slot, maxDuration, buffer, maxParty;
         bool active, enabled, approval;
         string timezone;
+        string operatingHours;
         await using (var command = new NpgsqlCommand(resourceSql, connection, transaction))
         {
             command.Parameters.AddWithValue("tenant", tenantId);
@@ -278,10 +280,11 @@ public sealed class PortalReservationStore(IConfiguration configuration)
             horizon = reader.GetInt32(6);
             lead = reader.GetInt32(7);
             approval = reader.GetBoolean(8);
-            slot = reader.GetInt32(9);
-            maxDuration = reader.GetInt32(10);
-            buffer = reader.GetInt32(11);
-            maxParty = reader.GetInt32(12);
+            operatingHours = reader.GetString(9);
+            slot = reader.GetInt32(10);
+            maxDuration = reader.GetInt32(11);
+            buffer = reader.GetInt32(12);
+            maxParty = reader.GetInt32(13);
         }
 
         if (!active || !enabled) throw new InvalidOperationException("Reservation module or resource is disabled.");
@@ -290,6 +293,9 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         if (durationMinutes > maxDuration || durationMinutes < slot ||
             Math.Abs(durationMinutes / slot - Math.Round(durationMinutes / slot)) > 0.000001)
             throw new ArgumentException("Reservation duration does not match the configured slot policy.");
+
+        if (!IsWithinOperatingHours(request.StartsAt, request.EndsAt, timezone, operatingHours))
+            throw new InvalidOperationException("Reservation is outside the configured operating hours.");
 
         var now = DateTimeOffset.UtcNow;
         if (request.StartsAt < now.AddMinutes(lead) ||
@@ -469,6 +475,38 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         await reader.CloseAsync();
         await transaction.CommitAsync(ct);
         return rows;
+    }
+
+
+    private static bool IsWithinOperatingHours(
+        DateTimeOffset startsAt, DateTimeOffset endsAt,
+        string timeZoneId, string operatingHoursJson)
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
+        var localStart = TimeZoneInfo.ConvertTime(startsAt, zone);
+        var localEnd = TimeZoneInfo.ConvertTime(endsAt, zone);
+        if (localStart.Date != localEnd.Date)
+            return false;
+
+        using var document = JsonDocument.Parse(operatingHoursJson);
+        var dayKey = localStart.DayOfWeek.ToString().ToLowerInvariant();
+        if (!document.RootElement.TryGetProperty(dayKey, out var ranges) ||
+            ranges.ValueKind != JsonValueKind.Array)
+            return false;
+
+        var start = TimeOnly.FromDateTime(localStart.DateTime);
+        var end = TimeOnly.FromDateTime(localEnd.DateTime);
+        foreach (var range in ranges.EnumerateArray())
+        {
+            if (!range.TryGetProperty("start", out var startElement) ||
+                !range.TryGetProperty("end", out var endElement) ||
+                !TimeOnly.TryParse(startElement.GetString(), out var opens) ||
+                !TimeOnly.TryParse(endElement.GetString(), out var closes))
+                continue;
+            if (start >= opens && end <= closes)
+                return true;
+        }
+        return false;
     }
 
     private static void AddIntervalParameters(
