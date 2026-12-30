@@ -387,27 +387,62 @@ public sealed class PortalReservationStore(IConfiguration configuration)
             string.IsNullOrWhiteSpace(request.Reason) || string.IsNullOrWhiteSpace(subject))
             throw new ArgumentException("Resource, valid interval, reason and actor are required.");
         await using var connection = await OpenAsync(ct);
-        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(
+            System.Data.IsolationLevel.Serializable, ct);
         await SetTenantContextAsync(connection, transaction, tenantId, ct);
-        const string sql = """
-            INSERT INTO portal.reservation_availability_blocks
-              (id, tenant_id, community_crm_id, resource_id, starts_at, ends_at,
-               reason, created_by_subject)
-            SELECT @id, r.tenant_id, r.community_crm_id, r.id, @start, @end,
-                   @reason, @subject
+
+        const string resourceSql = """
+            SELECT r.community_crm_id
             FROM portal.reservation_resources r
             JOIN portal.reservation_module_settings m
               ON m.tenant_id = r.tenant_id AND m.id = r.module_settings_id
             WHERE r.tenant_id = @tenant AND r.id = @resource
               AND r.module_key = @module AND r.is_active = true AND m.is_enabled = true
+            FOR UPDATE OF r
+            """;
+        Guid communityId;
+        await using (var command = new NpgsqlCommand(resourceSql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("resource", request.ResourceId);
+            command.Parameters.AddWithValue("module", moduleKey);
+            var value = await command.ExecuteScalarAsync(ct);
+            communityId = value as Guid? ?? throw new KeyNotFoundException(
+                "Active resource in the selected module was not found.");
+        }
+
+        const string conflictSql = """
+            SELECT EXISTS (
+              SELECT 1 FROM portal.reservations
+              WHERE tenant_id = @tenant AND resource_id = @resource
+                AND status IN ('requested', 'confirmed')
+                AND starts_at < @end AND ends_at > @start)
+            """;
+        await using (var command = new NpgsqlCommand(conflictSql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("resource", request.ResourceId);
+            command.Parameters.AddWithValue("start", request.StartsAt);
+            command.Parameters.AddWithValue("end", request.EndsAt);
+            if ((bool)(await command.ExecuteScalarAsync(ct) ?? false))
+                throw new InvalidOperationException(
+                    "An availability block cannot overlap an active reservation.");
+        }
+
+        const string sql = """
+            INSERT INTO portal.reservation_availability_blocks
+              (id, tenant_id, community_crm_id, resource_id, starts_at, ends_at,
+               reason, created_by_subject)
+            VALUES (@id, @tenant, @community, @resource, @start, @end,
+                    @reason, @subject)
             RETURNING id
             """;
         await using var command = new NpgsqlCommand(sql, connection, transaction);
         var id = Guid.NewGuid();
         command.Parameters.AddWithValue("id", id);
         command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("community", communityId);
         command.Parameters.AddWithValue("resource", request.ResourceId);
-        command.Parameters.AddWithValue("module", moduleKey);
         command.Parameters.AddWithValue("start", request.StartsAt);
         command.Parameters.AddWithValue("end", request.EndsAt);
         command.Parameters.AddWithValue("reason", request.Reason.Trim());
