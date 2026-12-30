@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS portal.reservation_resources
     CONSTRAINT ck_reservation_resource_capacity CHECK (capacity > 0),
     CONSTRAINT ck_reservation_resource_exclusive_capacity CHECK (NOT is_exclusive OR capacity = 1),
     CONSTRAINT uq_reservation_resource_tenant_id UNIQUE (tenant_id, id),
+    CONSTRAINT uq_reservation_resource_module_scope UNIQUE (tenant_id, id, module_key, community_crm_id),
     CONSTRAINT fk_reservation_resource_module FOREIGN KEY (tenant_id, module_settings_id, module_key)
         REFERENCES portal.reservation_module_settings (tenant_id, id, module_key)
 );
@@ -123,10 +124,14 @@ CREATE TABLE IF NOT EXISTS portal.reservations
     CONSTRAINT ck_reservation_status CHECK (status IN
         ('requested', 'confirmed', 'rejected', 'cancelled', 'completed')),
     CONSTRAINT ck_reservation_party_size CHECK (party_size > 0),
+    CONSTRAINT ck_reservation_module_key CHECK (module_key IN
+        ('pool', 'gym', 'ev_charger', 'guest_parking', 'spa_sauna',
+         'courts_fields', 'community_hall', 'grill_garden', 'coworking', 'work_room')),
     CONSTRAINT uq_reservation_idempotency UNIQUE (tenant_id, idempotency_key),
     CONSTRAINT uq_reservation_tenant_id UNIQUE (tenant_id, id),
-    CONSTRAINT fk_reservation_resource FOREIGN KEY (tenant_id, resource_id)
-        REFERENCES portal.reservation_resources (tenant_id, id)
+    CONSTRAINT fk_reservation_resource FOREIGN KEY
+        (tenant_id, resource_id, module_key, community_crm_id)
+        REFERENCES portal.reservation_resources (tenant_id, id, module_key, community_crm_id)
 );
 
 CREATE INDEX IF NOT EXISTS ix_reservations_calendar
