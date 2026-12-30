@@ -104,9 +104,9 @@ public static class ReservationEndpoints
             {
                 return DatabaseUnavailable();
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException ex)
             {
-                return DatabaseUnavailable();
+                return Results.Conflict(new { error = ex.Message });
             }
         });
 
@@ -180,9 +180,9 @@ public static class ReservationEndpoints
             {
                 return DatabaseUnavailable();
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException ex)
             {
-                return DatabaseUnavailable();
+                return Results.Conflict(new { error = ex.Message });
             }
         });
 
@@ -221,9 +221,9 @@ public static class ReservationEndpoints
             {
                 return DatabaseUnavailable();
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException ex)
             {
-                return DatabaseUnavailable();
+                return Results.Conflict(new { error = ex.Message });
             }
         });
 
