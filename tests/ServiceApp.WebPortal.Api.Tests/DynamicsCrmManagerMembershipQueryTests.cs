@@ -1,3 +1,4 @@
+using Microsoft.Xrm.Sdk;
 using Microsoft.Xrm.Sdk.Query;
 using ServiceApp.WebPortal.Api.Security;
 using Xunit;
@@ -72,6 +73,97 @@ public sealed class DynamicsCrmManagerMembershipQueryTests
             Assert.Equal(ConditionOperator.Equal, condition.Operator);
             Assert.Equal(contactId, condition.Values[0]);
         });
+    }
+
+    [Fact]
+    public void Manager_account_directory_reads_all_pages_and_propagates_paging_cookie()
+    {
+        var query = DynamicsCrmManagerMembershipQuery.BuildManagerAccountsQuery(Guid.NewGuid());
+        var firstId = Guid.NewGuid();
+        var secondId = Guid.NewGuid();
+        var calls = 0;
+
+        var result = DynamicsCrmManagerMembershipQuery.ReadAllManagerAccountIds(query, currentQuery =>
+        {
+            calls++;
+            if (calls == 1)
+            {
+                Assert.Equal(1, currentQuery.PageInfo.PageNumber);
+                Assert.Null(currentQuery.PageInfo.PagingCookie);
+                return CreatePage(true, "crm-page-cookie", new Entity("account") { Id = firstId });
+            }
+
+            Assert.Equal(2, currentQuery.PageInfo.PageNumber);
+            Assert.Equal("crm-page-cookie", currentQuery.PageInfo.PagingCookie);
+            return CreatePage(false, null, new Entity("account") { Id = secondId });
+        });
+
+        Assert.Equal(2, calls);
+        Assert.Equal(new[] { firstId, secondId }, result);
+    }
+
+    [Fact]
+    public void Manager_account_directory_deduplicates_ids_and_ignores_rows_without_account_id()
+    {
+        var query = DynamicsCrmManagerMembershipQuery.BuildManagerAccountsQuery(Guid.NewGuid());
+        var id = Guid.NewGuid();
+        var missingId = new Entity("account");
+        var explicitEmptyId = new Entity("account");
+        explicitEmptyId["accountid"] = Guid.Empty;
+
+        var result = DynamicsCrmManagerMembershipQuery.ReadAllManagerAccountIds(
+            query,
+            _ => CreatePage(false, null,
+                new Entity("account") { Id = id },
+                new Entity("account") { Id = id },
+                missingId,
+                explicitEmptyId));
+
+        Assert.Equal(new[] { id }, result);
+    }
+
+    [Fact]
+    public void Manager_account_directory_does_not_call_CRM_when_cancelled()
+    {
+        var query = DynamicsCrmManagerMembershipQuery.BuildManagerAccountsQuery(Guid.NewGuid());
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var calls = 0;
+
+        Assert.Throws<OperationCanceledException>(() =>
+            DynamicsCrmManagerMembershipQuery.ReadAllManagerAccountIds(
+                query,
+                _ =>
+                {
+                    calls++;
+                    return CreatePage(false, null);
+                },
+                cancellation.Token));
+
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
+    public void Manager_account_directory_rejects_queries_that_do_not_select_account_id()
+    {
+        var query = new QueryExpression("account") { ColumnSet = new ColumnSet("name") };
+
+        Assert.Throws<ArgumentException>(() =>
+            DynamicsCrmManagerMembershipQuery.ReadAllManagerAccountIds(
+                query,
+                _ => CreatePage(false, null)));
+    }
+
+    private static EntityCollection CreatePage(bool moreRecords, string? pagingCookie, params Entity[] entities)
+    {
+        var page = new EntityCollection
+        {
+            MoreRecords = moreRecords,
+            PagingCookie = pagingCookie
+        };
+        foreach (var entity in entities)
+            page.Entities.Add(entity);
+        return page;
     }
 
     [Fact]
