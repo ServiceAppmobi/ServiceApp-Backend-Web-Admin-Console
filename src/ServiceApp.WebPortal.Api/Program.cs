@@ -2,6 +2,7 @@ using ServiceApp.WebPortal.Api;
 using ServiceApp.WebPortal.Api.Billing;
 using ServiceApp.WebPortal.Api.Crm;
 using ServiceApp.WebPortal.Api.Security;
+using ServiceApp.WebPortal.Api.Reservations;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 
@@ -93,12 +94,14 @@ builder.Services.AddHttpClient<PortalStripeCatalogService>(client =>
     client.BaseAddress = new Uri("https://api.stripe.com/");
 });
 builder.Services.AddSingleton<CountryPackageEntitlementService>();
+builder.Services.AddScoped<PortalReservationStore>();
 
 var app = builder.Build();
 
 app.UseCors("WebsiteAndPortal");
 app.UseAuthentication();
 app.UseAuthorization();
+app.MapReservationEndpoints();
 
 app.MapGet("/health/live", () => Results.Ok(new
 {
