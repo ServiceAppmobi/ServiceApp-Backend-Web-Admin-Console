@@ -20,7 +20,7 @@ public sealed class DynamicsCrmManagerMembershipQuery(IConfiguration configurati
         configuration["CRM_CONNECTION_STRING"] ??
         string.Empty;
 
-    // Logical names verified from the generated legacy Dynamics Account model
+    // Logical names used for the ten legacy manager lookups. Before querying records, these names are checked against live Dynamics account metadata
     // and HomeRepository.GetCommunitiesByUser.
     public static IReadOnlyList<string> ManagerContactLookupAttributes { get; } =
     [
