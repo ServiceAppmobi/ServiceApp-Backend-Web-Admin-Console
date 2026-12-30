@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
@@ -80,9 +82,9 @@ public sealed class ManagerMembershipEndpointTests
                 services.AddAuthentication(options =>
                 {
                     options.DefaultAuthenticateScheme = TestAuthHandler.TestScheme;
-                    options.DefaultChallengeScheme = TestAuthHandler.Scheme;
+                    options.DefaultChallengeScheme = TestAuthHandler.TestScheme;
                 }).AddScheme<AuthenticationSchemeOptions, TestAuthHandler>(
-                    TestAuthHandler.Scheme, _ => { });
+                    TestAuthHandler.TestScheme, _ => { });
             });
         });
 
