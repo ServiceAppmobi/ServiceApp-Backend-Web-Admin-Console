@@ -31,7 +31,7 @@ public sealed class PortalStripeCatalogServiceTests
     }
 
     [Fact]
-    public async Task Calculates_quote_from_real_price_objects_and_approved_quantity_discount()
+    public async Task Quote_uses_live_price_amounts_without_unapproved_quantity_discount()
     {
         var service = CreateService(new StripeStubHandler("acct_1Kr8f3FIDTk8pH4C"));
 
@@ -40,9 +40,9 @@ public sealed class PortalStripeCatalogServiceTests
         Assert.Equal("BRL", quote.CurrencyCode);
         Assert.Equal("🇧🇷", quote.CountryFlag);
         Assert.Equal(43_500, quote.GrossAmountMinor);
-        Assert.Equal(0.05m, quote.DiscountRate);
-        Assert.Equal(2_175, quote.DiscountAmountMinor);
-        Assert.Equal(41_325, quote.NetAmountMinor);
+        Assert.Equal(0m, quote.DiscountRate);
+        Assert.Equal(0, quote.DiscountAmountMinor);
+        Assert.Equal(43_500, quote.NetAmountMinor);
         Assert.Equal("unspecified", quote.TaxBehavior);
     }
 
