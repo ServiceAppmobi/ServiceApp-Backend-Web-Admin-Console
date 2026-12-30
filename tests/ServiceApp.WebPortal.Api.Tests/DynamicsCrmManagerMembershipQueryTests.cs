@@ -82,6 +82,39 @@ public sealed class DynamicsCrmManagerMembershipQueryTests
     }
 
     [Fact]
+    public void Live_metadata_contract_accepts_all_ten_contact_lookups()
+    {
+        var metadata = DynamicsCrmManagerMembershipQuery.ManagerContactLookupAttributes
+            .ToDictionary(attribute => attribute, _ => true);
+
+        DynamicsCrmManagerMembershipQuery.ValidateManagerLookupMetadata(metadata);
+    }
+
+    [Fact]
+    public void Live_metadata_contract_fails_closed_when_a_manager_lookup_is_missing()
+    {
+        var metadata = DynamicsCrmManagerMembershipQuery.ManagerContactLookupAttributes
+            .Where(attribute => attribute != "new_viiiczonekzarzdu")
+            .ToDictionary(attribute => attribute, _ => true);
+
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => DynamicsCrmManagerMembershipQuery.ValidateManagerLookupMetadata(metadata));
+
+        Assert.Contains("new_viiiczonekzarzdu", exception.Message);
+    }
+
+    [Fact]
+    public void Live_metadata_contract_fails_closed_when_a_lookup_does_not_target_contact()
+    {
+        var metadata = DynamicsCrmManagerMembershipQuery.ManagerContactLookupAttributes
+            .ToDictionary(attribute => attribute, _ => true);
+        metadata["new_iczlonekzarzadu"] = false;
+
+        Assert.Throws<InvalidOperationException>(
+            () => DynamicsCrmManagerMembershipQuery.ValidateManagerLookupMetadata(metadata));
+    }
+
+    [Fact]
     public void Query_rejects_missing_contact_or_account_identity()
     {
         Assert.Throws<ArgumentException>(() =>
