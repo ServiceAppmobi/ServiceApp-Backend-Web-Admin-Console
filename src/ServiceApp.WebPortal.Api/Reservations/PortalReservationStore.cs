@@ -72,7 +72,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         const string sql = """
             SELECT module_key, is_enabled, time_zone_id, booking_horizon_days,
                    minimum_lead_time_minutes, cancellation_deadline_minutes,
-                   requires_approval, policy_version
+                   requires_approval, policy_version, operating_hours
             FROM portal.reservation_module_settings
             WHERE tenant_id = @tenant
             ORDER BY module_key
@@ -91,7 +91,8 @@ public sealed class PortalReservationStore(IConfiguration configuration)
                 minimumLeadTimeMinutes = reader.GetInt32(4),
                 cancellationDeadlineMinutes = reader.GetInt32(5),
                 requiresApproval = reader.GetBoolean(6),
-                policyVersion = reader.GetInt32(7)
+                policyVersion = reader.GetInt32(7),
+                operatingHours = reader.GetString(8)
             });
         await reader.CloseAsync();
         await transaction.CommitAsync(ct);
@@ -611,6 +612,51 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         await AddAuditAsync(connection, transaction, tenantId, reservationId, subject,
             crmContactId, action, current, next, reason, ct);
         await transaction.CommitAsync(ct);
+    }
+
+
+    public async Task<IReadOnlyList<object>> GetAvailabilityBlocksAsync(
+        Guid tenantId, Guid communityId, string moduleKey,
+        DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
+    {
+        if (to <= from || to - from > TimeSpan.FromDays(93))
+            throw new ArgumentException("Calendar range must be positive and no longer than 93 days.");
+        await using var connection = await OpenAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await SetTenantContextAsync(connection, transaction, tenantId, ct);
+        const string sql = """
+            SELECT b.id, b.resource_id, b.starts_at, b.ends_at, b.reason,
+                   b.created_by_subject, b.created_at
+            FROM portal.reservation_availability_blocks b
+            JOIN portal.reservation_resources r
+              ON r.tenant_id = b.tenant_id AND r.id = b.resource_id
+            WHERE b.tenant_id = @tenant AND b.community_crm_id = @community
+              AND r.module_key = @module
+              AND b.starts_at < @to AND b.ends_at > @from
+            ORDER BY b.starts_at
+            """;
+        await using var command = new NpgsqlCommand(sql, connection, transaction);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        command.Parameters.AddWithValue("community", communityId);
+        command.Parameters.AddWithValue("module", moduleKey);
+        command.Parameters.AddWithValue("from", from);
+        command.Parameters.AddWithValue("to", to);
+        var rows = new List<object>();
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            rows.Add(new
+            {
+                id = reader.GetGuid(0),
+                resourceId = reader.GetGuid(1),
+                startsAt = reader.GetFieldValue<DateTimeOffset>(2),
+                endsAt = reader.GetFieldValue<DateTimeOffset>(3),
+                reason = reader.GetString(4),
+                createdBy = reader.GetString(5),
+                createdAt = reader.GetFieldValue<DateTimeOffset>(6)
+            });
+        await reader.CloseAsync();
+        await transaction.CommitAsync(ct);
+        return rows;
     }
 
     public async Task<IReadOnlyList<object>> GetReservationsAsync(
