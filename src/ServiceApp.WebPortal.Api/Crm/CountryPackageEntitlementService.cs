@@ -56,6 +56,8 @@ public sealed class CountryPackageEntitlementService(IConfiguration configuratio
                 ColumnSet = new ColumnSet(CountryNameAttribute, _countryCodeAttribute, BasicAttribute, ProAttribute, EnterpriseAttribute),
                 PageInfo = new PagingInfo { Count = 5000, PageNumber = 1 }
             };
+            // Inactive country rows must never enable a subscription package.
+            query.Criteria.AddCondition("statecode", ConditionOperator.Equal, 0);
 
             var results = new Dictionary<string, CountryPackageAvailability>(StringComparer.OrdinalIgnoreCase);
             while (true)
