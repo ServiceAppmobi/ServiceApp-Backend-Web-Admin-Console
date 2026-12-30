@@ -52,7 +52,7 @@ Func<PortalStripeCatalogService, CountryPackageEntitlementService, CancellationT
                 var enabled = country?.IsEnabled(price.PackageCode) ?? false;
                 return new
                 {
-                    price.CountryCode, price.CountryName, price.CountryFlag, price.CurrencyCode,
+                    price.CountryCode, country?.CountryName is { Length: > 0 } crmName ? crmName : price.CountryName, price.CountryFlag, price.CurrencyCode,
                     price.PackageCode, price.CatalogVersion, price.MinimumPriceId,
                     price.MinimumAmountMinor, price.UnitPriceId, price.UnitAmountMinor,
                     price.TaxBehavior, price.Interval,
@@ -83,6 +83,7 @@ Func<string, CountryPackageEntitlementService, CancellationToken, Task<IResult>>
                 : Results.Ok(new
                 {
                     countryCode = availability.CountryCode,
+                    countryName = availability.CountryName,
                     source = "dynamics_crm_country",
                     packages = new
                     {
