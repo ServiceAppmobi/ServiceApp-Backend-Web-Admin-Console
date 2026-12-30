@@ -1,0 +1,64 @@
+using Microsoft.Xrm.Sdk.Query;
+using ServiceApp.WebPortal.Api.Security;
+using Xunit;
+
+namespace ServiceApp.WebPortal.Api.Tests;
+
+public sealed class DynamicsCrmManagerMembershipQueryTests
+{
+    [Fact]
+    public void Query_is_scoped_to_the_selected_account_and_verified_contact()
+    {
+        var contactId = Guid.NewGuid();
+        var accountId = Guid.NewGuid();
+
+        var query = DynamicsCrmManagerMembershipQuery.BuildMembershipQuery(contactId, accountId);
+
+        Assert.Equal("account", query.EntityName);
+        Assert.Equal(1, query.TopCount);
+        Assert.False(query.ColumnSet.AllColumns);
+        Assert.Contains(query.Criteria.Conditions, condition =>
+            condition.AttributeName == "accountid" &&
+            condition.Operator == ConditionOperator.Equal &&
+            condition.Values.Count == 1 &&
+            Equals(condition.Values[0], accountId));
+
+        var managerFilter = Assert.Single(query.Criteria.Filters);
+        Assert.Equal(LogicalOperator.Or, managerFilter.FilterOperator);
+        Assert.Equal(10, managerFilter.Conditions.Count);
+        Assert.All(managerFilter.Conditions, condition =>
+        {
+            Assert.Equal(ConditionOperator.Equal, condition.Operator);
+            Assert.Equal(contactId, condition.Values[0]);
+        });
+    }
+
+    [Fact]
+    public void Manager_lookup_contract_matches_the_verified_legacy_account_fields()
+    {
+        Assert.Equal(
+            new[]
+            {
+                "new_kontaktpodstawowy",
+                "new_iczlonekzarzadu",
+                "new_iiczonekzarzdu",
+                "new_iiiczonekzarzadu",
+                "new_ivczonekzarzdu",
+                "new_vczonekzarzdu",
+                "new_viczonekzarzdu",
+                "new_viiczonekzarzdu",
+                "new_viiiczonekzarzdu",
+                "new_ixczonekzarzdu"
+            },
+            DynamicsCrmManagerMembershipQuery.ManagerContactLookupAttributes);
+    }
+
+    [Fact]
+    public void Query_rejects_missing_contact_or_account_identity()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            DynamicsCrmManagerMembershipQuery.BuildMembershipQuery(Guid.Empty, Guid.NewGuid()));
+        Assert.Throws<ArgumentException>(() =>
+            DynamicsCrmManagerMembershipQuery.BuildMembershipQuery(Guid.NewGuid(), Guid.Empty));
+    }
+}
