@@ -429,12 +429,12 @@ public sealed class PortalReservationStore(IConfiguration configuration)
             FOR UPDATE OF r
             """;
         Guid communityId;
-        await using (var command = new NpgsqlCommand(resourceSql, connection, transaction))
+        await using (var resourceCommand = new NpgsqlCommand(resourceSql, connection, transaction))
         {
-            command.Parameters.AddWithValue("tenant", tenantId);
-            command.Parameters.AddWithValue("resource", request.ResourceId);
-            command.Parameters.AddWithValue("module", moduleKey);
-            var value = await command.ExecuteScalarAsync(ct);
+            resourceCommand.Parameters.AddWithValue("tenant", tenantId);
+            resourceCommand.Parameters.AddWithValue("resource", request.ResourceId);
+            resourceCommand.Parameters.AddWithValue("module", moduleKey);
+            var value = await resourceCommand.ExecuteScalarAsync(ct);
             communityId = value as Guid? ?? throw new KeyNotFoundException(
                 "Active resource in the selected module was not found.");
         }
@@ -450,13 +450,13 @@ public sealed class PortalReservationStore(IConfiguration configuration)
                 AND r.starts_at < @end + (p.turnover_buffer_minutes * interval '1 minute')
                 AND r.ends_at > @start - (p.turnover_buffer_minutes * interval '1 minute'))
             """;
-        await using (var command = new NpgsqlCommand(conflictSql, connection, transaction))
+        await using (var conflictCommand = new NpgsqlCommand(conflictSql, connection, transaction))
         {
-            command.Parameters.AddWithValue("tenant", tenantId);
-            command.Parameters.AddWithValue("resource", request.ResourceId);
-            command.Parameters.AddWithValue("start", request.StartsAt);
-            command.Parameters.AddWithValue("end", request.EndsAt);
-            if ((bool)(await command.ExecuteScalarAsync(ct) ?? false))
+            conflictCommand.Parameters.AddWithValue("tenant", tenantId);
+            conflictCommand.Parameters.AddWithValue("resource", request.ResourceId);
+            conflictCommand.Parameters.AddWithValue("start", request.StartsAt);
+            conflictCommand.Parameters.AddWithValue("end", request.EndsAt);
+            if ((bool)(await conflictCommand.ExecuteScalarAsync(ct) ?? false))
                 throw new InvalidOperationException(
                     "An availability block cannot overlap an active reservation.");
         }
