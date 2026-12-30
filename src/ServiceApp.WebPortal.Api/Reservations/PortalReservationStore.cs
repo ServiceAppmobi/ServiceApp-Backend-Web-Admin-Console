@@ -5,7 +5,10 @@ using NpgsqlTypes;
 
 namespace ServiceApp.WebPortal.Api.Reservations;
 
-public sealed record UpdateReservationResourceRequest(\n    string Name, string? Description, int Capacity, bool Active, JsonElement? Attributes);\n\npublic sealed record CreateReservationResourceRequest(
+public sealed record UpdateReservationResourceRequest(
+    string Name, string? Description, int Capacity, bool Active, JsonElement? Attributes);
+
+public sealed record CreateReservationResourceRequest(
     Guid CommunityId,
     string Name,
     string? Description,
