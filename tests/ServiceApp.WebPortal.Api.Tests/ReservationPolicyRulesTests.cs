@@ -1,0 +1,88 @@
+using ServiceApp.WebPortal.Api.Reservations;
+
+namespace ServiceApp.WebPortal.Api.Tests;
+
+public sealed class ReservationPolicyRulesTests
+{
+    private static ReservationPolicy ValidPolicy(
+        int capacity = 1,
+        int turnoverBufferMinutes = 0) =>
+        new(
+            TimeZoneId: "Europe/Madrid",
+            SlotDurationMinutes: 30,
+            MaximumReservationMinutes: 120,
+            BookingHorizonDays: 30,
+            MinimumLeadTimeMinutes: 60,
+            CancellationDeadlineMinutes: 120,
+            Capacity: capacity,
+            TurnoverBufferMinutes: turnoverBufferMinutes,
+            RequiresApproval: true);
+
+    [Theory]
+    [InlineData("ev_charger")]
+    [InlineData("guest_parking")]
+    [InlineData("spa_sauna")]
+    [InlineData("courts_fields")]
+    [InlineData("community_hall")]
+    [InlineData("grill_garden")]
+    [InlineData("coworking")]
+    [InlineData("work_room")]
+    public void Valid_policy_is_accepted_for_each_additional_module(string moduleKey)
+    {
+        Assert.True(ReservationModuleCatalog.TryGet(moduleKey, out var module));
+        Assert.NotNull(module);
+
+        var capacity = module.SupportsCapacity && !module.RequiresExclusiveResource ? 4 : 1;
+        var buffer = module.SupportsTurnoverBuffer ? 10 : 0;
+
+        Assert.Empty(ReservationPolicyRules.Validate(module, ValidPolicy(capacity, buffer)));
+    }
+
+    [Fact]
+    public void Exclusive_resource_rejects_capacity_above_one()
+    {
+        Assert.True(ReservationModuleCatalog.TryGet("ev_charger", out var module));
+        Assert.NotNull(module);
+
+        var errors = ReservationPolicyRules.Validate(module, ValidPolicy(capacity: 2));
+
+        Assert.Contains(errors, x => x.Contains("capacity exactly one", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Module_without_turnover_support_rejects_turnover_buffer()
+    {
+        Assert.True(ReservationModuleCatalog.TryGet("guest_parking", out var module));
+        Assert.NotNull(module);
+
+        var errors = ReservationPolicyRules.Validate(module, ValidPolicy(turnoverBufferMinutes: 5));
+
+        Assert.Contains(errors, x => x.Contains("does not support a turnover buffer", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Invalid_timezone_and_duration_are_rejected()
+    {
+        Assert.True(ReservationModuleCatalog.TryGet("work_room", out var module));
+        Assert.NotNull(module);
+
+        var invalid = ValidPolicy() with
+        {
+            TimeZoneId = "Not/A_Time_Zone",
+            SlotDurationMinutes = 0,
+            MaximumReservationMinutes = -1,
+            BookingHorizonDays = 0,
+            MinimumLeadTimeMinutes = -1,
+            CancellationDeadlineMinutes = -1
+        };
+
+        var errors = ReservationPolicyRules.Validate(module, invalid);
+
+        Assert.Contains(errors, x => x.Contains("time zone", StringComparison.Ordinal));
+        Assert.Contains(errors, x => x.Contains("Slot duration", StringComparison.Ordinal));
+        Assert.Contains(errors, x => x.Contains("Maximum reservation", StringComparison.Ordinal));
+        Assert.Contains(errors, x => x.Contains("Booking horizon", StringComparison.Ordinal));
+        Assert.Contains(errors, x => x.Contains("Minimum lead time", StringComparison.Ordinal));
+        Assert.Contains(errors, x => x.Contains("Cancellation deadline", StringComparison.Ordinal));
+    }
+}
