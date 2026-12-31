@@ -38,7 +38,7 @@ public sealed class PortalServiceAvailabilityPolicy
                 x.ServiceCode == service.Code &&
                 x.CountryCode == country &&
                 x.CurrencyCode == currency).ToArray();
-            var hasApprovedPrice = matches.Any(x => x.MarginApproved);
+            var hasApprovedPrice = matches.Length > 0 && matches.All(x => x.MarginApproved);
             var hasCompleteBillingModel = HasCompleteModel(service.Code, matches);
             var available = hasApprovedPrice && hasCompleteBillingModel;
 
