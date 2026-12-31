@@ -16,7 +16,7 @@ public sealed class PortalTrialPolicyTests
 
         Assert.Equal(CreatedAt, decision.TrialStartedAt);
         Assert.Equal(CreatedAt.AddDays(30), decision.TrialEndsAt);
-        Assert.Equal(28, decision.RemainingWholeDays);
+        Assert.Equal(30, decision.RemainingWholeDays);
         Assert.Equal(PortalTrialAccessMode.Full, decision.AccessMode);
         Assert.True(decision.CanStartTrialWithoutPaymentMethod);
         Assert.False(decision.MustOfferCardPayment);
@@ -71,7 +71,21 @@ public sealed class PortalTrialPolicyTests
     [InlineData("past_due")]
     [InlineData("pending")]
     [InlineData("trialing")]
-    public void Non_active_billing_status_does_not_override_trial_expiry(string status)
+    [InlineData("canceled")]
+    public void Non_active_billing_status_does_not_override_trial_before_expiry(string status)
+    {
+        var decision = PortalTrialPolicy.Evaluate(
+            CreatedAt.AddDays(29), CreatedAt, status);
+
+        Assert.Equal(PortalTrialAccessMode.Full, decision.AccessMode);
+    }
+
+    [Theory]
+    [InlineData("past_due")]
+    [InlineData("pending")]
+    [InlineData("trialing")]
+    [InlineData("canceled")]
+    public void Non_active_billing_status_is_suspended_after_trial_expiry(string status)
     {
         var decision = PortalTrialPolicy.Evaluate(
             CreatedAt.AddDays(31), CreatedAt, status);
