@@ -25,9 +25,9 @@ The payload is a JSON object containing the reservation ID, event type, previous
 
 ## Not implemented yet
 
-- No scheduler, background worker, email provider, SMS provider, delivery retry policy, recipient resolver or delivery-status UI is included.
+- No scheduler, hosted background worker, email provider, SMS provider, recipient resolver or delivery-status UI is included.
 - A pending outbox row means only that the event was durably recorded. It does **not** mean an email/SMS was sent.
-- Before enabling delivery, implement a worker that claims rows safely (for example with `FOR UPDATE SKIP LOCKED`), applies bounded retries/backoff, records provider outcomes, prevents duplicate delivery, and resolves recipients using verified CRM membership and approved contact preferences.
+- The storage retry policy is implemented below, but provider outcome handling, end-to-end idempotent delivery and contact-preference resolution still require a real delivery worker and approved provider integrations.
 - Do not configure production delivery or apply this migration until the dedicated Portal PostgreSQL runtime and deployment are separately approved.
 
 All reservation calendars and their operational data remain PostgreSQL-owned. Dynamics CRM is not used as a calendar, availability, reservation or notification-queue store.
@@ -41,3 +41,8 @@ This is still a storage primitive, not a running worker. The API registers the s
 ## Calendar snapshot consistency
 
 The module availability endpoint now reads resources, reservations and availability blocks in one PostgreSQL `REPEATABLE READ` transaction after setting the verified tenant RLS context. This prevents a calendar response from combining three different database snapshots when a reservation or block changes while the endpoint is reading. The HTTP response keeps the established top-level `resources`, `reservations` and `blocks` fields expected by the Portal client.
+
+
+## Latest automated verification
+
+GitHub Actions run **52928738930** on commit `b8bd203f4d3adae19b24ce059ac7d4b16f41aa6d` completed successfully: Restore, Build and Test all passed. The PostgreSQL integration test suite includes checks for tenant isolation, concurrent exclusive-resource booking, event/audit creation, lease fencing, expired-lease reclamation and terminal failure at the configured attempt limit. This CI result verifies the test environment only; it is not a production connectivity or delivery test.
