@@ -20,7 +20,7 @@ All Website/Property Manager commercial transactions belong to Hexagon Digital S
 2. Portal business APIs and persistence.
 3. Subscription entitlements and 30-day Basic trial anchored to account creation timestamp.
 4. Billing ledger and usage metering.
-5. Notification dispatch (manual InApp billable; system InApp free; email included in subscription; SMS/WhatsApp usage-based after country-specific cost/pricing approval).
+5. Notification dispatch (all InApp, SMS and WhatsApp deliveries consume prepaid bundles with per-unit overage; email is included in subscription).
 6. Provider adapters and webhook inbox/outbox with idempotency.
 7. Audit log, exports and operational reporting.
 
