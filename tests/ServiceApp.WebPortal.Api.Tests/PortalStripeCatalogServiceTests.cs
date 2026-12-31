@@ -19,7 +19,8 @@ public sealed class PortalStripeCatalogServiceTests
         var brazil = Assert.Single(catalog, x => x.CountryCode == "BR" && x.PackageCode == "basic");
         Assert.Equal("🇧🇷", brazil.CountryFlag);
         Assert.Equal("BRL", brazil.CurrencyCode);
-        Assert.Equal(14500, brazil.MinimumAmountMinor);
+        Assert.Equal(0, brazil.MinimumAmountMinor);
+        Assert.Null(brazil.MinimumPriceId);
         Assert.Equal(290, brazil.UnitAmountMinor);
         Assert.Equal("unspecified", brazil.TaxBehavior);
 
@@ -39,10 +40,11 @@ public sealed class PortalStripeCatalogServiceTests
 
         Assert.Equal("BRL", quote.CurrencyCode);
         Assert.Equal("🇧🇷", quote.CountryFlag);
-        Assert.Equal(43_500, quote.GrossAmountMinor);
+        Assert.Equal(29_000, quote.GrossAmountMinor);
         Assert.Equal(0.05m, quote.DiscountRate);
-        Assert.Equal(2_175, quote.DiscountAmountMinor);
-        Assert.Equal(41_325, quote.NetAmountMinor);
+        Assert.Equal(1_450, quote.DiscountAmountMinor);
+        Assert.Equal(27_550, quote.NetAmountMinor);
+        Assert.Null(quote.MinimumPriceId);
         Assert.Equal("unspecified", quote.TaxBehavior);
     }
 
@@ -78,7 +80,7 @@ public sealed class PortalStripeCatalogServiceTests
               "id": "price_br_min", "active": true, "lookup_key": "serviceapp_plan_basic_brl_minimum",
               "unit_amount": 14500, "currency": "brl", "tax_behavior": "unspecified",
               "recurring": { "interval": "month" },
-              "product": { "id": "prod_br", "metadata": {
+              "product": { "id": "prod_br", "active": true, "metadata": {
                 "product_family": "portal_manager_subscription", "country_code": "BR",
                 "country_name": "Brazil", "country_flag": "🇧🇷", "currency": "brl", "plan": "basic"
               }}
@@ -87,7 +89,7 @@ public sealed class PortalStripeCatalogServiceTests
               "id": "price_br_unit", "active": true, "lookup_key": "serviceapp_plan_basic_brl_per_unit",
               "unit_amount": 290, "currency": "brl", "tax_behavior": "unspecified",
               "recurring": { "interval": "month" },
-              "product": { "id": "prod_br", "metadata": {
+              "product": { "id": "prod_br", "active": true, "metadata": {
                 "product_family": "portal_manager_subscription", "country_code": "BR",
                 "country_name": "Brazil", "country_flag": "🇧🇷", "currency": "brl", "plan": "basic"
               }}
@@ -96,7 +98,7 @@ public sealed class PortalStripeCatalogServiceTests
               "id": "price_us_basic", "active": true, "lookup_key": "portal_manager_us_basic_per_unit_monthly_v1",
               "unit_amount": 79, "currency": "usd", "tax_behavior": "exclusive",
               "recurring": { "interval": "month" },
-              "product": { "id": "prod_us", "metadata": {
+              "product": { "id": "prod_us", "active": true, "metadata": {
                 "product_family": "portal_manager_subscription", "country_code": "US",
                 "country_name": "United States", "country_flag": "🇺🇸", "currency": "usd", "plan": "basic"
               }}

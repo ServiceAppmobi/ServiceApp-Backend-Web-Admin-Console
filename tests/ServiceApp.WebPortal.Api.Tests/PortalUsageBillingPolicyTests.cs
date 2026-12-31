@@ -10,7 +10,7 @@ public sealed class PortalUsageBillingPolicyTests
     [Theory]
     [InlineData(PortalUsageKind.SmsSegment)]
     [InlineData(PortalUsageKind.WhatsAppMessage)]
-    [InlineData(PortalUsageKind.ManualInAppDelivery)]
+    [InlineData(PortalUsageKind.InAppDelivery)]
     public void Bills_only_confirmed_deliveries(PortalUsageKind kind)
     {
         var candidate = Candidate(kind, PortalUsageSource.Manual, PortalDeliveryStatus.Delivered);
@@ -39,10 +39,10 @@ public sealed class PortalUsageBillingPolicyTests
     }
 
     [Fact]
-    public void Does_not_bill_system_inapp()
+    public void Bills_confirmed_system_inapp_under_the_same_prepaid_bundle_model()
     {
-        Assert.Null(_policy.Evaluate(Candidate(
-            PortalUsageKind.ManualInAppDelivery, PortalUsageSource.System, PortalDeliveryStatus.Delivered)));
+        Assert.NotNull(_policy.Evaluate(Candidate(
+            PortalUsageKind.InAppDelivery, PortalUsageSource.System, PortalDeliveryStatus.Delivered)));
     }
 
     [Fact]

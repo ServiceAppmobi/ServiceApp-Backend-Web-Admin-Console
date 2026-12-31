@@ -1,0 +1,31 @@
+name: Portal API CI
+
+on:
+  pull_request:
+    paths:
+      - "src/ServiceApp.WebPortal.Api/**"
+      - "tests/ServiceApp.WebPortal.Api.Tests/**"
+      - "database/postgresql/**"
+      - ".github/workflows/portal-api-ci.yml"
+  push:
+    branches:
+      - "feature/portal-stripe-catalog-entitlements"
+    paths:
+      - "src/ServiceApp.WebPortal.Api/**"
+      - "tests/ServiceApp.WebPortal.Api.Tests/**"
+      - "database/postgresql/**"
+      - ".github/workflows/portal-api-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Run Portal API tests
+        run: dotnet test tests/ServiceApp.WebPortal.Api.Tests/ServiceApp.WebPortal.Api.Tests.csproj --configuration Release --verbosity minimal

@@ -47,17 +47,16 @@ The bundle products are optional fixed-quota add-ons, not evidence of usage mete
 - A tenant cannot change its country, currency, Stripe customer or price by sending client-side values. Resolve these server-side from the verified tenant and billing profile.
 - Basic trial: 30 days from the tenant/account creation timestamp, not from first login or first property activation. Trial eligibility and start/end timestamps must be immutable audit facts.
 - Residents are unlimited in all packages.
-- The package includes 250 MB of document archive storage per billable unit. Storage above the included allowance is separately billable according to an approved local tariff.
+- The package includes 1 GB of document archive storage per community, independent of unit or resident count. Each started additional GB above 1 GB is billed monthly as a separate storage quantity.
 
 ### Package entitlements
 
 | Capability | Basic | Pro | Enterprise |
 |---|---|---|---|
 | Resident accounts | Unlimited | Unlimited | Unlimited |
-| Included archive | 250 MB/unit | 250 MB/unit | 250 MB/unit |
+| Included archive | 1 GB/community | 1 GB/community | 1 GB/community |
 | Email notifications | Included | Included | Included |
-| System InApp notifications | Free | Free | Free |
-| Manual InApp notifications | Billable on confirmed delivery | Billable on confirmed delivery | Billable on confirmed delivery |
+| InApp notifications (manual and system) | Prepaid bundle + overage | Prepaid bundle + overage | Prepaid bundle + overage |
 | Community notices, documents, requests | Included | Included | Included |
 | Basic calendars and reservations | Included | Included | Included |
 | Finance, arrears and payment reminders | — | Included | Included |
@@ -73,8 +72,8 @@ Exact feature flags, AI quotas and support response commitments must be defined 
 ### Price calculation
 
 - Resolve country + currency + package + effective date on the server.
-- Monthly subscription amount = approved package minimum + approved per-unit amount × billable unit count, with the approved quantity discount applied according to the agreed tier schedule.
-- The existing BRL minimum and per-unit price pairs are compatible with a two-line subscription model (minimum line + per-unit line), but they must not be changed or attached to customers until the commercial calculation and application usage are confirmed.
+- Monthly subscription amount = approved per-unit amount × billable unit count, with the approved quantity discount applied according to the agreed tier schedule. There is no minimum monthly subscription fee.
+- Legacy BRL minimum-price objects are not included in Portal quotes or subscriptions. Only the per-unit monthly price is charged; do not attach the legacy minimum price to a customer subscription.
 - Quantity discounts currently proposed for review (not approved for sale): 1–50: 0%; 51–100: 5%; 101–250: 8%; 251–500: 12%; 501–1,000: 15%; 1,001–2,500: 18%; 2,501–5,000: 20%; above 5,000: individually quoted.
 - If an annual prepayment discount is approved, total combined discount must be capped at the commercially approved ceiling and margin-tested.
 - Prices must be localized by country and billing currency. Do not convert a single USD/EUR base price at checkout. Country-specific products/prices must use the customer's invoicing language and approved local tax display treatment.
@@ -87,11 +86,10 @@ Exact feature flags, AI quotas and support response commitments must be defined 
 | Channel / usage | Customer billing rule | Required evidence |
 |---|---|---|
 | Email | Included in subscription; no per-message customer charge | Provider accepted/sent status; retain provider cost |
-| System / automatic InApp | Free | System source classification |
-| Manual InApp | Billable only when actually delivered to the resident | Delivery/read/inbox-availability confirmation according to the agreed product definition |
-| SMS | Billable by actual SMS segments, not API calls or recipient count | Provider message ID, segment count and accepted/delivery status |
-| WhatsApp | Billable by applicable message/template category and actual provider charge rules | Provider message ID, category, country, accepted/delivery status |
-| Archive storage | 250 MB per billable unit included; bill only measured excess | Monthly storage snapshot with tenant, unit entitlement and measured bytes |
+| InApp (manual and system) | Prepaid monthly bundle; overage per confirmed delivered notification after quota | Delivery/inbox-availability confirmation |
+| SMS | Prepaid monthly bundle; overage per actual SMS segment after quota | Provider message ID, segment count and delivery status |
+| WhatsApp | Prepaid monthly bundle; overage per billable message, preserving country/category | Provider message ID, category, country and delivery status |
+| Archive storage | 1 GB per community included; bill each started additional GB per month from measured storage snapshots | Monthly storage snapshot with tenant and measured bytes |
 
 Do not bill a failed or rejected send unless the provider contract demonstrably charges for that failure. Record actual provider cost separately from customer billable amount. Never bill a request merely because the Portal invoked a send function.
 
@@ -118,7 +116,7 @@ Enforce database uniqueness for (tenant_id, idempotency_key) and for the logical
 - On the final calendar day, close the period after a documented provider-event reconciliation grace window; do not silently omit late delivery callbacks.
 - Calculate billable usage from ledger entries and storage snapshots, not from client counters.
 - Reconcile provider usage/cost and tenant ledger before finalizing the invoice.
-- Create one itemized monthly invoice per community, showing package minimum, unit charge, discount, storage overage, SMS, WhatsApp and manual InApp separately.
+- Create one itemized monthly invoice per community, showing per-unit package charge, discount, storage overage, SMS, WhatsApp and InApp separately.
 - Collect automatically using the saved payment method when the customer has authorized recurring off-session collection.
 - Persist invoice/payment status and synchronize it to the Portal using verified Stripe webhooks.
 - Handle payment failures with configurable retries, customer notifications, grace period, restricted entitlements and eventual suspension rules. Never delete tenant data or block statutory document access solely due to a failed payment.
@@ -140,7 +138,7 @@ The live Hexagon account currently returned no Billing Meter records or meter ev
 
 1. `portal_sms_segments` — aggregate actual billable SMS segments.
 2. `portal_whatsapp_billable_messages` — include category/country dimensions needed by the approved tariff.
-3. `portal_manual_inapp_delivered` — count confirmed billable manual InApp deliveries.
+3. `portal_inapp_delivered` — count all confirmed billable InApp deliveries (manual and system), after the prepaid bundle is consumed.
 4. `portal_archive_overage_bytes` — record measured bytes above the included tenant allowance, with an explicit period and conversion rule.
 
 Do not create meters until event names, customer mapping, aggregation formula, unit definition, pricing, idempotency and webhook reconciliation are agreed. Stripe meter events must be emitted only from the trusted backend after the corresponding usage ledger transaction is committed. Never accept browser-reported usage.
@@ -176,8 +174,8 @@ Handle and verify signatures for at least subscription lifecycle, invoice finali
 ## 6. Required implementation sequence
 
 1. **Repository and runtime audit (read-only):** inspect current Portal source, persistence, authentication, deployment and secret configuration; locate all Stripe IDs/lookup keys and any existing billing code. Do not change infrastructure.
-2. **Commercial catalogue approval:** confirm country list, local currencies, package minimums, per-unit rates, quantity discounts, annual discount, SMS/WhatsApp/InApp tariffs, archive-overage rate and tax display rules.
-3. **Provider cost and margin model:** validate actual SMS segments, WhatsApp categories, manual InApp delivery costs, archive storage cost, Stripe fees, FX and taxes. Demonstrate target gross margin by country/package.
+2. **Commercial catalogue approval:** confirm country list, local currencies, per-unit rates, quantity discounts, annual discount, SMS/WhatsApp/InApp tariffs, archive-overage rate and tax display rules.
+3. **Provider cost and margin model:** validate actual SMS segments, WhatsApp categories, InApp delivery costs, archive storage cost, Stripe fees, FX and taxes. Demonstrate target gross margin by country/package.
 4. **Stripe test-mode design validation:** create test-only products/prices/meters after the catalogue is approved; test subscriptions, metering, monthly close, tax, invoice line items, retries and webhook replay.
 5. **Backend implementation:** implement ledger, meter event dispatch, monthly aggregation, invoice reconciliation and Portal UI behind disabled country/feature flags.
 6. **Production readiness review:** verify code references, account identity, tax setup, webhook endpoint, secrets, monitoring, recovery, support and rollback plan.
@@ -187,12 +185,12 @@ Handle and verify signatures for at least subscription lifecycle, invoice finali
 
 The following cannot safely be inferred from the current Stripe catalogue:
 
-- approval or replacement of the BRL minimum/per-unit amounts;
+- approval of the BRL per-unit amounts (legacy minimum-price objects are not charged);
 - final country launch list and localized price table;
 - quantity discount tiers and whether annual prepayment is offered;
 - SMS tariff per segment and treatment of failed/undelivered messages;
 - WhatsApp rates by category, country and provider cost;
-- manual InApp charge unit and exact definition of delivery;
+- exact InApp delivery confirmation contract and local prepaid-bundle/overage prices;
 - archive overage unit (GB-month or another unit), rounding and rate;
 - country-by-country tax registration, tax code and inclusive/exclusive treatment;
 - final month-end timezone and provider callback grace period;

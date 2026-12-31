@@ -4,7 +4,7 @@ public enum PortalUsageKind
 {
     SmsSegment,
     WhatsAppMessage,
-    ManualInAppDelivery,
+    InAppDelivery,
     EmailDelivery,
     ArchiveOverageByte
 }
@@ -70,11 +70,6 @@ public sealed class PortalUsageBillingPolicy
         if (candidate.Kind == PortalUsageKind.EmailDelivery)
             return null;
 
-        // System-generated InApp notifications are free.
-        if (candidate.Kind == PortalUsageKind.ManualInAppDelivery &&
-            candidate.Source != PortalUsageSource.Manual)
-            return null;
-
         if (candidate.Kind == PortalUsageKind.ArchiveOverageByte &&
             candidate.Source != PortalUsageSource.StorageSnapshot)
             return null;
@@ -84,7 +79,7 @@ public sealed class PortalUsageBillingPolicy
             candidate.Status != PortalDeliveryStatus.Reconciled)
             return null;
 
-        if (candidate.Kind == PortalUsageKind.ManualInAppDelivery &&
+        if (candidate.Kind == PortalUsageKind.InAppDelivery &&
             candidate.Status != PortalDeliveryStatus.Delivered &&
             candidate.Status != PortalDeliveryStatus.Reconciled)
             return null;

@@ -24,6 +24,13 @@ builder.Services.AddHttpClient<PortalStripeCatalogService>(client =>
 {
     client.BaseAddress = new Uri("https://api.stripe.com/");
 });
+builder.Services.AddHttpClient<PortalAddOnCatalogService>(client =>
+{
+    client.BaseAddress = new Uri("https://api.stripe.com/");
+});
+builder.Services.AddSingleton<PortalServiceAvailabilityPolicy>();
+builder.Services.AddSingleton<PortalPlanEntitlementsPolicy>();
+builder.Services.AddSingleton<PortalAddOnUsagePolicy>();
 
 var app = builder.Build();
 
@@ -79,12 +86,57 @@ Func<PortalStripeQuoteRequest, PortalStripeCatalogService, CancellationToken, Ta
         }
     };
 
-// Read-only pricing data is safe to expose; Stripe credentials stay server-side.
-// Both paths are mapped because the current CloudFront architecture forwards /api/*.
+Func<string, string, PortalAddOnCatalogService, PortalServiceAvailabilityPolicy, CancellationToken, Task<IResult>> servicesHandler =
+    async (country, currency, catalog, availability, ct) =>
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(country) || string.IsNullOrWhiteSpace(currency))
+                return Results.BadRequest(new { error = "Country and currency are required." });
+
+            var prices = await catalog.GetPricesAsync(country, currency, ct);
+            return Results.Ok(new
+            {
+                countryCode = country.Trim().ToUpperInvariant(),
+                currencyCode = currency.Trim().ToUpperInvariant(),
+                services = availability.Evaluate(country, currency, prices),
+                source = "stripe_live",
+                checkoutEnabled = false,
+                note = "A service is purchasable only after local prices, margin approval, tax and tenant authorization are verified."
+            });
+        }
+        catch (ArgumentException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+        catch (InvalidOperationException)
+        {
+            return Results.Problem("Portal billing is not configured.", statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (HttpRequestException)
+        {
+            return Results.Problem("The live Stripe catalogue is temporarily unavailable.", statusCode: StatusCodes.Status502BadGateway);
+        }
+    };
+
+// Read-only catalogue endpoints; no customer, subscription, invoice or payment
+// mutation is exposed here. Tenant authorization and CRM country flags are
+// required before a checkout/usage endpoint can be enabled.
 app.MapGet("/billing/catalog", catalogHandler).AllowAnonymous();
 app.MapGet("/api/billing/catalog", catalogHandler).AllowAnonymous();
 app.MapPost("/billing/quote", quoteHandler).AllowAnonymous();
 app.MapPost("/api/billing/quote", quoteHandler).AllowAnonymous();
+app.MapGet("/billing/services", servicesHandler).AllowAnonymous();
+app.MapGet("/api/billing/services", servicesHandler).AllowAnonymous();
+
+Func<string, PortalPlanEntitlementsPolicy, IResult> entitlementsHandler =
+    (package, policy) =>
+    {
+        try { return Results.Ok(policy.Evaluate(package)); }
+        catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    };
+app.MapGet("/billing/entitlements", entitlementsHandler).AllowAnonymous();
+app.MapGet("/api/billing/entitlements", entitlementsHandler).AllowAnonymous();
 
 app.Run();
 
