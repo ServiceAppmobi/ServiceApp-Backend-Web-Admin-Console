@@ -47,7 +47,8 @@ public sealed class PortalPlanPricingPolicy
 
         var rate = DiscountRateFor(billableUnitCount);
         var unitSubtotal = price.MonthlyPerUnit * billableUnitCount;
-        var preDiscount = price.MonthlyMinimum + unitSubtotal;
+        // Portal pricing has no minimum monthly fee; legacy minimum values are ignored.
+        var preDiscount = unitSubtotal;
         var discount = preDiscount * rate;
 
         return new PortalPlanQuote(
@@ -55,7 +56,7 @@ public sealed class PortalPlanPricingPolicy
             price.CurrencyCode.ToUpperInvariant(),
             price.PackageCode,
             billableUnitCount,
-            price.MonthlyMinimum,
+            0m,
             unitSubtotal,
             rate,
             discount,
