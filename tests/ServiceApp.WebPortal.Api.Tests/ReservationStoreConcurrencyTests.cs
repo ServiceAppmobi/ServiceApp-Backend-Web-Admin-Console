@@ -345,7 +345,7 @@ public sealed class ReservationStoreConcurrencyTests
                 DateTimeOffset.UtcNow.AddDays(1),
                 DateTimeOffset.UtcNow.AddDays(2),
                 1, 100, CancellationToken.None);
-            var calendarJson = JsonSerializer.SerializeToElement(calendar);
+            var calendarJson = JsonSerializer.SerializeToElement(calendar, new JsonSerializerOptions(JsonSerializerDefaults.Web));
             Assert.Equal(JsonValueKind.Array, calendarJson.GetProperty("resources").ValueKind);
             Assert.Equal(JsonValueKind.Array, calendarJson.GetProperty("reservations").ValueKind);
             Assert.Equal(JsonValueKind.Array, calendarJson.GetProperty("blocks").ValueKind);
