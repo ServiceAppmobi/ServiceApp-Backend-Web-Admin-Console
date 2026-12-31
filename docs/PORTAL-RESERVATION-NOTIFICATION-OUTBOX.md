@@ -102,7 +102,7 @@ The module availability endpoint now reads resources, reservations and availabil
 
 ## Latest automated verification
 
-GitHub Actions run **52928738930** on commit `b8bd203f4d3adae19b24ce059ac7d4b16f41aa6d` completed successfully: Restore, Build and Test all passed. The PostgreSQL integration test suite includes checks for tenant isolation, concurrent exclusive-resource booking, event/audit creation, lease fencing, expired-lease reclamation and terminal failure at the configured attempt limit. This CI result verifies the test environment only; it is not a production connectivity or delivery test.
+GitHub Actions run **52935939464** on commit `681b0342e2e4c6ba024e1d0423ddc2c08340a97c` completed successfully: container initialization, checkout, .NET setup, Restore, Build and Test all passed. This run includes the Twilio sender configuration and provider-error unit tests. Earlier PostgreSQL integration run **52928738930** on commit `b8bd203f4d3adae19b24ce059ac7d4b16f41aa6d` also passed, covering tenant isolation, concurrent exclusive-resource booking, event/audit creation, lease fencing, expired-lease reclamation and terminal failure at the configured attempt limit. CI verifies the test environment only; it is not a production connectivity or delivery test.
 
 
 ## Twilio sender implementation status (31 December 2026)
