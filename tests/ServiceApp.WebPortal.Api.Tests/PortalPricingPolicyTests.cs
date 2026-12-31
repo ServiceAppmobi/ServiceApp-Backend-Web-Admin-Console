@@ -29,7 +29,7 @@ public sealed class PortalPricingPolicyTests
     {
         var context = new DefaultHttpContext();
         context.Request.Headers["CloudFront-Viewer-Country"] = "US";
-        context.Request.Headers.Cookie = "serviceapp_country=MX";
+        context.Request.Headers["Cookie"] = "serviceapp_country=MX";
 
         var result = new PortalCountryResolver(Config()).Resolve(context);
 
