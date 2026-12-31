@@ -128,7 +128,7 @@ public sealed class PortalReservationOutboxStore(IConfiguration configuration)
             SET status = 'sent', processed_at = now(),
                 lease_token = NULL, lease_until = NULL, last_error_code = NULL
             WHERE tenant_id = @tenant AND id = @id
-              AND status = 'processing' AND lease_token = @lease
+              AND status = 'processing' AND lease_token = @lease AND lease_until > now()
             """;
         await using var command = new NpgsqlCommand(sql, connection, transaction);
         command.Parameters.AddWithValue("tenant", tenantId);
@@ -160,7 +160,7 @@ public sealed class PortalReservationOutboxStore(IConfiguration configuration)
                 processed_at = CASE WHEN attempt_count >= max_attempts THEN now() ELSE NULL END,
                 lease_token = NULL, lease_until = NULL, last_error_code = @error
             WHERE tenant_id = @tenant AND id = @id
-              AND status = 'processing' AND lease_token = @lease
+              AND status = 'processing' AND lease_token = @lease AND lease_until > now()
             """;
         await using var command = new NpgsqlCommand(sql, connection, transaction);
         command.Parameters.AddWithValue("tenant", tenantId);
