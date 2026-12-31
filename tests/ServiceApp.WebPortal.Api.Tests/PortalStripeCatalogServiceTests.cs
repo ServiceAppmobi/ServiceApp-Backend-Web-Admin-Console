@@ -80,7 +80,7 @@ public sealed class PortalStripeCatalogServiceTests
               "id": "price_br_min", "active": true, "lookup_key": "serviceapp_plan_basic_brl_minimum",
               "unit_amount": 14500, "currency": "brl", "tax_behavior": "unspecified",
               "recurring": { "interval": "month" },
-              "product": { "id": "prod_br", "metadata": {
+              "product": { "id": "prod_br", "active": true, "metadata": {
                 "product_family": "portal_manager_subscription", "country_code": "BR",
                 "country_name": "Brazil", "country_flag": "🇧🇷", "currency": "brl", "plan": "basic"
               }}
@@ -98,7 +98,7 @@ public sealed class PortalStripeCatalogServiceTests
               "id": "price_us_basic", "active": true, "lookup_key": "portal_manager_us_basic_per_unit_monthly_v1",
               "unit_amount": 79, "currency": "usd", "tax_behavior": "exclusive",
               "recurring": { "interval": "month" },
-              "product": { "id": "prod_us", "metadata": {
+              "product": { "id": "prod_us", "active": true, "metadata": {
                 "product_family": "portal_manager_subscription", "country_code": "US",
                 "country_name": "United States", "country_flag": "🇺🇸", "currency": "usd", "plan": "basic"
               }}
