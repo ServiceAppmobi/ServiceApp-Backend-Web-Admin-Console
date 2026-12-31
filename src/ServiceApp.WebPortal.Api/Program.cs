@@ -49,6 +49,9 @@ app.MapPost("/pricing/country", (PortalCountrySelectionRequest request, HttpCont
     if (context.User.FindFirst("portal_country") is not null ||
         context.User.FindFirst("community_country") is not null)
         return Results.Conflict(new { error = "The community billing country is managed by the authenticated Portal account." });
+    if (context.User.FindFirst("portal_country") is not null ||
+        context.User.FindFirst("community_country") is not null)
+        return Results.Conflict(new { error = "The community billing country is managed by the authenticated Portal account." });
     var country = PortalCountryResolver.NormalizeCountry(request.CountryCode);
     if (country is null)
         return Results.BadRequest(new { error = "A valid two-letter ISO country code is required." });
