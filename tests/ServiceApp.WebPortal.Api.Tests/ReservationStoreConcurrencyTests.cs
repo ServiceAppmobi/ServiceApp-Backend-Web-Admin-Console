@@ -139,15 +139,26 @@ public sealed class ReservationStoreConcurrencyTests
             outboxCount.Parameters.AddWithValue("tenant", tenantId);
             Assert.Equal(1, Convert.ToInt32(await outboxCount.ExecuteScalarAsync()));
 
-            await using var outboxEvent = new NpgsqlCommand(
-                "SELECT event_type, payload::text FROM portal.reservation_notification_outbox WHERE tenant_id = @tenant",
+            await using var reservationIdCommand = new NpgsqlCommand(
+                "SELECT id FROM portal.reservations WHERE tenant_id = @tenant AND resource_id = @resource",
                 connection);
-            outboxEvent.Parameters.AddWithValue("tenant", tenantId);
-            await using var outboxReader = await outboxEvent.ExecuteReaderAsync();
-            Assert.True(await outboxReader.ReadAsync());
-            Assert.Equal("reservation.created", outboxReader.GetString(0));
-            using var payload = JsonDocument.Parse(outboxReader.GetString(1));
-            Assert.Equal("reservation.created", payload.RootElement.GetProperty("eventType").GetString());
+            reservationIdCommand.Parameters.AddWithValue("tenant", tenantId);
+            reservationIdCommand.Parameters.AddWithValue("resource", resourceId);
+            var reservationId = (Guid)(await reservationIdCommand.ExecuteScalarAsync()
+                ?? throw new InvalidOperationException("The successful reservation was not persisted."));
+
+            await store.ChangeStatusAsync(
+                tenantId, reservationId, subject, contactId, "approve", null, CancellationToken.None);
+            await store.ChangeStatusAsync(
+                tenantId, reservationId, subject, contactId, "cancel", null, CancellationToken.None);
+
+            await using var eventTypesCommand = new NpgsqlCommand(
+                "SELECT string_agg(event_type, ',' ORDER BY created_at) FROM portal.reservation_notification_outbox WHERE tenant_id = @tenant",
+                connection);
+            eventTypesCommand.Parameters.AddWithValue("tenant", tenantId);
+            Assert.Equal(
+                "reservation.created,reservation.approved,reservation.cancelled",
+                (string?)await eventTypesCommand.ExecuteScalarAsync());
         }
         finally
         {
