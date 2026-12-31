@@ -4,7 +4,7 @@ public enum PortalUsageKind
 {
     SmsSegment,
     WhatsAppMessage,
-    ManualInAppDelivery,
+    InAppDelivery,
     EmailDelivery,
     ArchiveOverageByte
 }
@@ -79,7 +79,7 @@ public sealed class PortalUsageBillingPolicy
             candidate.Status != PortalDeliveryStatus.Reconciled)
             return null;
 
-        if (candidate.Kind == PortalUsageKind.ManualInAppDelivery &&
+        if (candidate.Kind == PortalUsageKind.InAppDelivery &&
             candidate.Status != PortalDeliveryStatus.Delivered &&
             candidate.Status != PortalDeliveryStatus.Reconciled)
             return null;
