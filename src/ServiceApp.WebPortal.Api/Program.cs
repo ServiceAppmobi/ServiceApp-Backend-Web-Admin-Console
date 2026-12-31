@@ -95,6 +95,7 @@ builder.Services.AddHttpClient<PortalStripeCatalogService>(client =>
 });
 builder.Services.AddSingleton<CountryPackageEntitlementService>();
 builder.Services.AddScoped<PortalReservationStore>();
+builder.Services.AddScoped<PortalReservationOutboxStore>();
 
 var app = builder.Build();
 
