@@ -29,11 +29,13 @@ public sealed class ReservationSchemaMigrationTests
             Path.Combine("database", "postgresql", "007_reservation_modules_foundation.sql"));
         var outboxMigrationPath = FindRepositoryFile(
             Path.Combine("database", "postgresql", "008_reservation_notification_outbox.sql"));
+        var leaseMigrationPath = FindRepositoryFile(
+            Path.Combine("database", "postgresql", "009_reservation_notification_leases.sql"));
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
 
-        foreach (var migrationPath in new[] { reservationMigrationPath, outboxMigrationPath })
+        foreach (var migrationPath in new[] { reservationMigrationPath, outboxMigrationPath, leaseMigrationPath })
         {
             var migrationSql = await File.ReadAllTextAsync(migrationPath);
             await using var migration = new NpgsqlCommand(migrationSql, connection);
