@@ -308,7 +308,7 @@ public static class ReservationEndpoints
             {
                 var calendar = await store.GetAvailabilityCalendarAsync(
                     tenantId, tenantId, moduleKey, from, to, page, pageSize, ct);
-                return Results.Ok(new { tenantId, moduleKey, from, to, calendar });
+                return Results.Ok(new { tenantId, moduleKey, from, to, resources = calendar.Resources, reservations = calendar.Reservations, blocks = calendar.Blocks });
             }
             catch (ArgumentException ex)
             {
