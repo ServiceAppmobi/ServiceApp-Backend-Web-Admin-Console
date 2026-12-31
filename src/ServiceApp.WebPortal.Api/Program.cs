@@ -1,4 +1,5 @@
 using ServiceApp.WebPortal.Api.Billing;
+using ServiceApp.WebPortal.Api.Pricing;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -20,6 +21,7 @@ builder.Services.AddCors(options =>
 });
 
 builder.Services.AddHealthChecks();
+builder.Services.AddSingleton<PortalCountryResolver>();
 builder.Services.AddHttpClient<PortalStripeCatalogService>(client =>
 {
     client.BaseAddress = new Uri("https://api.stripe.com/");
@@ -36,6 +38,39 @@ app.MapGet("/health/live", () => Results.Ok(new
 })).AllowAnonymous();
 
 app.MapHealthChecks("/health/ready").AllowAnonymous();
+
+app.MapGet("/pricing/country", (HttpContext context, PortalCountryResolver resolver) =>
+    Results.Ok(resolver.Resolve(context))).AllowAnonymous();
+app.MapGet("/api/pricing/country", (HttpContext context, PortalCountryResolver resolver) =>
+    Results.Ok(resolver.Resolve(context))).AllowAnonymous();
+
+app.MapPost("/pricing/country", (PortalCountrySelectionRequest request, HttpContext context, PortalCountryResolver resolver) =>
+{
+    var country = PortalCountryResolver.NormalizeCountry(request.CountryCode);
+    if (country is null)
+        return Results.BadRequest(new { error = "A valid two-letter ISO country code is required." });
+    context.Response.Cookies.Append(PortalCountryResolver.CountryCookieName, country, new CookieOptions
+    {
+        HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax,
+        IsEssential = true, Path = "/", MaxAge = TimeSpan.FromDays(365)
+    });
+    var resolved = resolver.Resolve(context);
+    return Results.Ok(new PortalCountryResolution(country, resolved.CurrencyCode, "manual"));
+}).AllowAnonymous();
+app.MapPost("/api/pricing/country", (PortalCountrySelectionRequest request, HttpContext context, PortalCountryResolver resolver) =>
+{
+    var country = PortalCountryResolver.NormalizeCountry(request.CountryCode);
+    if (country is null)
+        return Results.BadRequest(new { error = "A valid two-letter ISO country code is required." });
+    context.Response.Cookies.Append(PortalCountryResolver.CountryCookieName, country, new CookieOptions
+    {
+        HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax,
+        IsEssential = true, Path = "/", MaxAge = TimeSpan.FromDays(365)
+    });
+    var resolved = resolver.Resolve(context);
+    return Results.Ok(new PortalCountryResolution(country, resolved.CurrencyCode, "manual"));
+}).AllowAnonymous();
+
 
 Func<PortalStripeCatalogService, CancellationToken, Task<IResult>> catalogHandler =
     async (catalog, ct) =>
@@ -87,5 +122,7 @@ app.MapPost("/billing/quote", quoteHandler).AllowAnonymous();
 app.MapPost("/api/billing/quote", quoteHandler).AllowAnonymous();
 
 app.Run();
+
+public sealed record PortalCountrySelectionRequest(string CountryCode);
 
 public partial class Program { }
