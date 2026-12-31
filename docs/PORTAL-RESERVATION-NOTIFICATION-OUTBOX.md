@@ -34,7 +34,7 @@ All reservation calendars and their operational data remain PostgreSQL-owned. Dy
 
 ## Lease and retry foundation
 
-Migration `009_reservation_notification_leases.sql` adds a two-minute lease token, bounded attempt count (default eight), and a safe error-code field. `PortalReservationOutboxStore` provides tenant-scoped batch claiming with PostgreSQL `FOR UPDATE SKIP LOCKED`, lease fencing for completion/retry, and capped exponential retry delay (30 seconds up to one hour). Expired leases can be reclaimed; a worker holding an expired or superseded token cannot mark an event sent or reschedule it.
+Migration `009_reservation_notification_leases.sql` adds a two-minute lease token, bounded attempt count (default eight), and a safe error-code field. Migration `010_reservation_notification_expired_lease_index.sql` adds a partial index for efficiently finding expired `processing` leases without scanning the pending-event queue. `PortalReservationOutboxStore` provides tenant-scoped batch claiming with PostgreSQL `FOR UPDATE SKIP LOCKED`, lease fencing for completion/retry, and capped exponential retry delay (30 seconds up to one hour). Expired leases can be reclaimed; a worker holding an expired or superseded token cannot mark an event sent or reschedule it.
 
 This is still a storage primitive, not a running worker. The API registers the store for a future approved worker, but no hosted service, timer, provider credentials, recipient resolution, or actual email/SMS delivery has been enabled. A delivery worker must only call these methods after it has independently established the tenant scope and approved provider configuration.
 
