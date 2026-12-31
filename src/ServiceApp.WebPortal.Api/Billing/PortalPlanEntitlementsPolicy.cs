@@ -37,7 +37,7 @@ public sealed class PortalPlanEntitlementsPolicy
                 false, false, false, false, false, false, false, "standard"),
             "pro" => new PortalPlanEntitlements(
                 "pro", true, true, true, true, true, true, true, true,
-                true, true, true, true, true, false, false, "standard"),
+                true, true, true, true, false, false, false, "standard"),
             "enterprise" => new PortalPlanEntitlements(
                 "enterprise", true, true, true, true, true, true, true, true,
                 true, true, true, true, true, true, true, "priority"),
