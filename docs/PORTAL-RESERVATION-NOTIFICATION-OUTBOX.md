@@ -113,3 +113,6 @@ GitHub Actions run **52935939464** on commit `681b0342e2e4c6ba024e1d0423ddc2c083
 ## Outbox input validation tests (31 December 2026)
 
 `tests/ServiceApp.WebPortal.Api.Tests/PortalReservationOutboxStoreValidationTests.cs` adds pre-database validation coverage for empty tenant/event/lease identifiers, batch sizes outside 1–100, and unsafe or oversized retry error codes. GitHub Actions run **52939197294** on commit `c4d62a2515901b26f260060f00ff7cf8369cf27b` completed successfully: container initialization, checkout, .NET setup, Restore, Build and Test all passed. These tests verify rejection before a database connection is opened; they do not replace PostgreSQL integration tests or provider delivery tests.
+
+
+The documentation update itself was verified by GitHub Actions run **52942674481** on commit `38e1db082aed2b632ec46e2f64e7be2a3f077f59`: Restore, Build and Test all completed successfully. The run verifies the repository build and automated tests only; it does not establish Exchange connectivity, Twilio account validity, CRM recipient resolution or live delivery.
