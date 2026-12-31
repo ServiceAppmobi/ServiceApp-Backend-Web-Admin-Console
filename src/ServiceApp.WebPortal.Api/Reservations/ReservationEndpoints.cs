@@ -306,12 +306,9 @@ public static class ReservationEndpoints
             if (accessFailure is not null) return accessFailure;
             try
             {
-                var reservations = await store.GetReservationsAsync(
+                var calendar = await store.GetAvailabilityCalendarAsync(
                     tenantId, tenantId, moduleKey, from, to, page, pageSize, ct);
-                var resources = await store.GetResourcesAsync(tenantId, tenantId, moduleKey, ct);
-                var blocks = await store.GetAvailabilityBlocksAsync(
-                    tenantId, tenantId, moduleKey, from, to, page, pageSize, ct);
-                return Results.Ok(new { tenantId, moduleKey, from, to, resources, reservations, blocks });
+                return Results.Ok(new { tenantId, moduleKey, from, to, calendar });
             }
             catch (ArgumentException ex)
             {
