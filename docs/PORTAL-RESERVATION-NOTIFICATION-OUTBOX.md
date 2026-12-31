@@ -116,3 +116,8 @@ GitHub Actions run **52935939464** on commit `681b0342e2e4c6ba024e1d0423ddc2c083
 
 
 The documentation update itself was verified by GitHub Actions run **52942674481** on commit `38e1db082aed2b632ec46e2f64e7be2a3f077f59`: Restore, Build and Test all completed successfully. The run verifies the repository build and automated tests only; it does not establish Exchange connectivity, Twilio account validity, CRM recipient resolution or live delivery.
+
+
+## CI test-count detail
+
+The full GitHub Actions run **52942674481** completed with **185 passed, 0 failed, 0 skipped** tests. Restore and Build also succeeded. The log contains NuGet compatibility warning **NU1701** for the legacy Microsoft.CrmSdk.CoreAssemblies and Microsoft.CrmSdk.Deployment packages restored against net10.0; this is a compatibility warning, not a test failure, and should be assessed separately before changing CRM SDK dependencies. The PostgreSQL test log also records a serialization conflict during concurrent reservation creation; the concurrency test suite passed, so this is an expected contention outcome in the tested scenario, not an unhandled CI failure.
