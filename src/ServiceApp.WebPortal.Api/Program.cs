@@ -101,6 +101,10 @@ builder.Services.AddHttpClient<TwilioSmsSender>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(20);
 });
+builder.Services.AddHttpClient<ExchangeOnlineEmailSender>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(20);
+});
 
 var app = builder.Build();
 
