@@ -31,3 +31,9 @@ The payload is a JSON object containing the reservation ID, event type, previous
 - Do not configure production delivery or apply this migration until the dedicated Portal PostgreSQL runtime and deployment are separately approved.
 
 All reservation calendars and their operational data remain PostgreSQL-owned. Dynamics CRM is not used as a calendar, availability, reservation or notification-queue store.
+
+## Lease and retry foundation
+
+Migration `009_reservation_notification_leases.sql` adds a two-minute lease token, bounded attempt count (default eight), and a safe error-code field. `PortalReservationOutboxStore` provides tenant-scoped batch claiming with PostgreSQL `FOR UPDATE SKIP LOCKED`, lease fencing for completion/retry, and capped exponential retry delay (30 seconds up to one hour). Expired leases can be reclaimed; a worker holding an expired or superseded token cannot mark an event sent or reschedule it.
+
+This is still a storage primitive, not a running worker. The API registers the store for a future approved worker, but no hosted service, timer, provider credentials, recipient resolution, or actual email/SMS delivery has been enabled. A delivery worker must only call these methods after it has independently established the tenant scope and approved provider configuration.
