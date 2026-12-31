@@ -17,7 +17,8 @@ public sealed class PortalAddOnUsagePolicyTests
         int bundle, int consumed, int included, int overage)
     {
         var result = _policy.CalculateBundleUsage(bundle, consumed);
-        Assert.Equal(included, result.IncludedQuantity);
+        Assert.Equal(bundle, result.BundleQuantity);
+        Assert.Equal(included, result.IncludedConsumedQuantity);
         Assert.Equal(overage, result.OverageQuantity);
         Assert.Equal(Math.Max(0, bundle - consumed), result.RemainingQuantity);
     }
