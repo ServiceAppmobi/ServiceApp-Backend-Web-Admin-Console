@@ -20,9 +20,11 @@ public sealed class ReservationStoreConcurrencyTests
             Path.Combine("database", "postgresql", "007_reservation_modules_foundation.sql"));
         var outboxMigrationPath = FindRepositoryFile(
             Path.Combine("database", "postgresql", "008_reservation_notification_outbox.sql"));
+        var leaseMigrationPath = FindRepositoryFile(
+            Path.Combine("database", "postgresql", "009_reservation_notification_leases.sql"));
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
-        foreach (var migrationPath in new[] { reservationMigrationPath, outboxMigrationPath })
+        foreach (var migrationPath in new[] { reservationMigrationPath, outboxMigrationPath, leaseMigrationPath })
         {
             await using var migration = new NpgsqlCommand(
                 await File.ReadAllTextAsync(migrationPath), connection);
@@ -170,6 +172,24 @@ public sealed class ReservationStoreConcurrencyTests
             Assert.Equal(
                 "reservation.created",
                 createdPayload.RootElement.GetProperty("eventType").GetString());
+
+            var outboxStore = new PortalReservationOutboxStore(configuration);
+            var claimed = await outboxStore.ClaimBatchAsync(tenantId, 10, CancellationToken.None);
+            Assert.Equal(3, claimed.Count);
+            Assert.All(claimed, item => Assert.Equal(JsonValueKind.Object, item.Payload.ValueKind));
+            Assert.Empty(await outboxStore.ClaimBatchAsync(tenantId, 10, CancellationToken.None));
+
+            var sentItem = claimed[0];
+            Assert.True(await outboxStore.MarkSentAsync(
+                tenantId, sentItem.Id, sentItem.LeaseToken, CancellationToken.None));
+            Assert.False(await outboxStore.MarkSentAsync(
+                tenantId, sentItem.Id, sentItem.LeaseToken, CancellationToken.None));
+
+            var retryItem = claimed[1];
+            Assert.True(await outboxStore.ScheduleRetryAsync(
+                tenantId, retryItem.Id, retryItem.LeaseToken, "provider_timeout", CancellationToken.None));
+            Assert.False(await outboxStore.MarkSentAsync(
+                tenantId, retryItem.Id, retryItem.LeaseToken, CancellationToken.None));
         }
         finally
         {
@@ -231,9 +251,11 @@ public sealed class ReservationStoreConcurrencyTests
             Path.Combine("database", "postgresql", "007_reservation_modules_foundation.sql"));
         var outboxMigrationPath = FindRepositoryFile(
             Path.Combine("database", "postgresql", "008_reservation_notification_outbox.sql"));
+        var leaseMigrationPath = FindRepositoryFile(
+            Path.Combine("database", "postgresql", "009_reservation_notification_leases.sql"));
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
-        foreach (var migrationPath in new[] { reservationMigrationPath, outboxMigrationPath })
+        foreach (var migrationPath in new[] { reservationMigrationPath, outboxMigrationPath, leaseMigrationPath })
         {
             await using var migration = new NpgsqlCommand(
                 await File.ReadAllTextAsync(migrationPath), connection);
