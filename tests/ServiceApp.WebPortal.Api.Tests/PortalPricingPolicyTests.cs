@@ -15,7 +15,7 @@ public sealed class PortalPricingPolicyTests
         context.User = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim("community_country", "BR")], "verified-test"));
         context.Request.Headers["CloudFront-Viewer-Country"] = "US";
-        context.Request.Headers.Cookie = "serviceapp_country=MX";
+        context.Request.Headers["Cookie"] = "serviceapp_country=MX";
 
         var result = new PortalCountryResolver(Config()).Resolve(context);
 
