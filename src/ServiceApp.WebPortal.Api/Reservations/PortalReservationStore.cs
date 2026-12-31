@@ -31,6 +31,11 @@ public sealed record CreateReservationRequest(
 
 public sealed record ReservationDecisionRequest(string? Reason);
 
+public sealed record ReservationCalendarSnapshot(
+    IReadOnlyList<object> Resources,
+    IReadOnlyList<object> Reservations,
+    IReadOnlyList<object> Blocks);
+
 public sealed record RescheduleReservationRequest(
     DateTimeOffset StartsAt, DateTimeOffset EndsAt, int PartySize, string? Reason);
 
@@ -971,7 +976,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
     }
 
 
-    public async Task<object> GetAvailabilityCalendarAsync(
+    public async Task<ReservationCalendarSnapshot> GetAvailabilityCalendarAsync(
         Guid tenantId, Guid communityId, string moduleKey,
         DateTimeOffset from, DateTimeOffset to, int page, int pageSize, CancellationToken ct)
     {
@@ -1098,7 +1103,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         }
 
         await transaction.CommitAsync(ct);
-        return new { resources, reservations, blocks };
+        return new ReservationCalendarSnapshot(resources, reservations, blocks);
     }
 
     public async Task<IReadOnlyList<object>> GetAvailabilityBlocksAsync(
