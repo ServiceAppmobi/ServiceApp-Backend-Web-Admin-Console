@@ -20,18 +20,18 @@ The committed `appsettings.json` declares only the provider selection:
 }
 ```
 
-Provider selection is not evidence that delivery is active. The current Portal notification outbox is a durable PostgreSQL queue; no hosted delivery worker or provider adapter is currently enabled.
+Provider selection is not evidence that delivery is active. The current Portal notification outbox is a durable PostgreSQL queue. A Twilio SMS REST sender is implemented and registered in the API dependency container, but it is not called by a worker and delivery remains disabled.
 
 ## Runtime secrets and connection settings
 
 Supply credentials only through the approved runtime secret store / environment injection. Never commit credentials, place them in frontend code, or return them from readiness/diagnostic endpoints.
 
-Twilio settings required by the future SMS adapter:
+Twilio settings required by the SMS sender:
 - `TWILIO_ACCOUNT_SID`
 - `TWILIO_AUTH_TOKEN`
 - Exactly one approved sender configuration: `TWILIO_FROM_NUMBER` or `TWILIO_MESSAGING_SERVICE_SID`
 
-Exchange settings required by the future email adapter:
+Exchange settings reserved for the future email adapter:
 - `EXCHANGE_ENDPOINT` (the approved Exchange service endpoint)
 - `EXCHANGE_SENDER_ADDRESS` (the approved sender mailbox)
 - `EXCHANGE_AUTH_SECRET` (secret material for the Exchange authentication method selected by the organisation)
@@ -49,7 +49,7 @@ The exact Exchange authentication/transport mode (for example, the organisation'
 
 ## Current implementation boundary
 
-The PostgreSQL outbox, lease fencing and retry storage are implemented. The Exchange/Twilio provider selection is now explicit in non-secret application configuration. Provider adapters, worker scheduling, credential injection, recipient resolution, delivery history UI, and live connectivity tests remain unimplemented. A pending outbox row still means queued, not sent.
+The PostgreSQL outbox, lease fencing and retry storage are implemented. The Exchange/Twilio provider selection is explicit in non-secret application configuration. The Twilio SMS REST sender is implemented with E.164 validation, Basic authentication, sender-number/Messaging-Service selection, bounded HTTP timeout and sanitized provider errors; it is registered but not invoked. Twilio request tests cover sender selection, missing credentials, invalid destination and provider rejection. The Exchange adapter, worker scheduling, credential injection, recipient resolution, delivery history UI, and live connectivity tests remain unimplemented. A pending outbox row still means queued, not sent.
 
 All Portal calendars, reservations, audit events and notification queue records remain in the dedicated Portal PostgreSQL database. Dynamics CRM remains the source of truth for CRM-owned contacts, communities, memberships and permissions.
 
@@ -82,7 +82,7 @@ The payload is a JSON object containing the reservation ID, event type, previous
 
 ## Not implemented yet
 
-- No scheduler, hosted background worker, email provider, SMS provider, recipient resolver or delivery-status UI is included.
+- No scheduler, hosted background worker, Exchange email provider, recipient resolver or delivery-status UI is included. The Twilio sender is present but is not connected to the outbox.
 - A pending outbox row means only that the event was durably recorded. It does **not** mean an email/SMS was sent.
 - The storage retry policy is implemented below, but provider outcome handling, end-to-end idempotent delivery and contact-preference resolution still require a real delivery worker and approved provider integrations.
 - Do not configure production delivery or apply this migration until the dedicated Portal PostgreSQL runtime and deployment are separately approved.
@@ -103,3 +103,8 @@ The module availability endpoint now reads resources, reservations and availabil
 ## Latest automated verification
 
 GitHub Actions run **52928738930** on commit `b8bd203f4d3adae19b24ce059ac7d4b16f41aa6d` completed successfully: Restore, Build and Test all passed. The PostgreSQL integration test suite includes checks for tenant isolation, concurrent exclusive-resource booking, event/audit creation, lease fencing, expired-lease reclamation and terminal failure at the configured attempt limit. This CI result verifies the test environment only; it is not a production connectivity or delivery test.
+
+
+## Twilio sender implementation status (31 December 2026)
+
+`src/ServiceApp.WebPortal.Api/Notifications/TwilioSmsSender.cs` submits form-encoded messages to the Twilio Messages REST endpoint using runtime-only account credentials. It validates E.164 destinations and requires exactly one of `TWILIO_FROM_NUMBER` or `TWILIO_MESSAGING_SERVICE_SID`. Provider response bodies are not included in thrown errors. The sender is registered through `IHttpClientFactory` with a 20-second client timeout. Unit tests are in `tests/ServiceApp.WebPortal.Api.Tests/TwilioSmsSenderTests.cs`. This component is not yet called by a worker, and `Notifications:DeliveryEnabled` remains false.
