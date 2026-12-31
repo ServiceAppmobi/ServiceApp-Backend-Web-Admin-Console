@@ -3,6 +3,7 @@ using ServiceApp.WebPortal.Api.Billing;
 using ServiceApp.WebPortal.Api.Crm;
 using ServiceApp.WebPortal.Api.Security;
 using ServiceApp.WebPortal.Api.Reservations;
+using ServiceApp.WebPortal.Api.Notifications;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 
@@ -96,6 +97,10 @@ builder.Services.AddHttpClient<PortalStripeCatalogService>(client =>
 builder.Services.AddSingleton<CountryPackageEntitlementService>();
 builder.Services.AddScoped<PortalReservationStore>();
 builder.Services.AddScoped<PortalReservationOutboxStore>();
+builder.Services.AddHttpClient<TwilioSmsSender>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(20);
+});
 
 var app = builder.Build();
 
