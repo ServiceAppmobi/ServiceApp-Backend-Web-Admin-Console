@@ -22,7 +22,6 @@ Server-derived fields:
 | Channel/source | Customer charge | Cost tracking |
 |---|---:|---|
 | InApp manual and system | Same prepaid monthly bundle; overage per delivered notification after quota | Yes |
-| InApp system | Same prepaid monthly bundle as manual InApp | Yes where applicable |
 | Email | Included in subscription; no per-message charge | Yes |
 | SMS | Prepaid monthly bundle charged upfront; overage per actual segment after quota | Yes |
 | WhatsApp | Prepaid monthly bundle charged upfront; overage per billable message/category after quota | Yes |
