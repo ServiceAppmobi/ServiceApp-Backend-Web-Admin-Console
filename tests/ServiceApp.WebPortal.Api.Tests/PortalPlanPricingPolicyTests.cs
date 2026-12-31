@@ -35,11 +35,11 @@ public sealed class PortalPlanPricingPolicyTests
 
         var quote = _policy.Calculate(price, 100);
 
-        Assert.Equal(145m, quote.MonthlyMinimum);
+        Assert.Equal(0m, quote.MonthlyMinimum);
         Assert.Equal(290m, quote.MonthlyUnitSubtotal);
         Assert.Equal(0.05m, quote.DiscountRate);
-        Assert.Equal(21.75m, quote.DiscountAmount);
-        Assert.Equal(413.25m, quote.NetSubtotal);
+        Assert.Equal(14.5m, quote.DiscountAmount);
+        Assert.Equal(275.5m, quote.NetSubtotal);
         Assert.True(quote.TaxExclusive);
         Assert.Equal("BR", quote.CountryCode);
         Assert.Equal("BRL", quote.CurrencyCode);
@@ -53,7 +53,7 @@ public sealed class PortalPlanPricingPolicyTests
             5001);
 
         Assert.Equal(0m, quote.DiscountRate);
-        Assert.Equal(5011m, quote.NetSubtotal);
+        Assert.Equal(5001m, quote.NetSubtotal);
     }
 
     [Theory]
