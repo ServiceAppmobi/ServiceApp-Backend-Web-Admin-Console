@@ -95,6 +95,52 @@ public sealed class TwilioSmsSenderTests
         Assert.False(called);
     }
 
+
+    [Fact]
+    public async Task Reports_provider_http_status_without_exposing_provider_response_body()
+    {
+        using var client = new HttpClient(new StubHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized)
+            {
+                Content = new StringContent("sensitive provider diagnostic")
+            })));
+        var sender = new TwilioSmsSender(client, Configuration(new Dictionary<string, string?>
+        {
+            ["TWILIO_ACCOUNT_SID"] = "AC123",
+            ["TWILIO_AUTH_TOKEN"] = "token-value",
+            ["TWILIO_FROM_NUMBER"] = "+441234567890"
+        }));
+
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            sender.SendAsync("+48123456789", "Hello", CancellationToken.None));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, error.StatusCode);
+        Assert.DoesNotContain("sensitive", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("token-value", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Rejects_ambiguous_sender_configuration_before_network_call()
+    {
+        var called = false;
+        using var client = new HttpClient(new StubHandler((_, _) =>
+        {
+            called = true;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created));
+        }));
+        var sender = new TwilioSmsSender(client, Configuration(new Dictionary<string, string?>
+        {
+            ["TWILIO_ACCOUNT_SID"] = "AC123",
+            ["TWILIO_AUTH_TOKEN"] = "token-value",
+            ["TWILIO_FROM_NUMBER"] = "+441234567890",
+            ["TWILIO_MESSAGING_SERVICE_SID"] = "MG123"
+        }));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            sender.SendAsync("+48123456789", "Hello", CancellationToken.None));
+        Assert.False(called);
+    }
+
     private static async Task<CapturedRequest> CaptureAsync(HttpRequestMessage request) =>
         new(request.Method, request.RequestUri!.ToString(), request.Headers.Authorization!.Scheme,
             request.Headers.Authorization.Parameter!, await request.Content!.ReadAsStringAsync());
