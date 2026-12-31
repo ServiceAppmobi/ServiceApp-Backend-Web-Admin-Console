@@ -16,13 +16,18 @@ public sealed class ReservationStoreConcurrencyTests
         if (string.IsNullOrWhiteSpace(connectionString))
             return;
 
-        var migrationPath = FindRepositoryFile(
+        var reservationMigrationPath = FindRepositoryFile(
             Path.Combine("database", "postgresql", "007_reservation_modules_foundation.sql"));
+        var outboxMigrationPath = FindRepositoryFile(
+            Path.Combine("database", "postgresql", "008_reservation_notification_outbox.sql"));
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
-        await using (var migration = new NpgsqlCommand(
-            await File.ReadAllTextAsync(migrationPath), connection))
+        foreach (var migrationPath in new[] { reservationMigrationPath, outboxMigrationPath })
+        {
+            await using var migration = new NpgsqlCommand(
+                await File.ReadAllTextAsync(migrationPath), connection);
             await migration.ExecuteNonQueryAsync();
+        }
 
         var tenantId = Guid.NewGuid();
         var communityId = Guid.NewGuid();
@@ -127,9 +132,22 @@ public sealed class ReservationStoreConcurrencyTests
             countCommand.Parameters.AddWithValue("tenant", tenantId);
             countCommand.Parameters.AddWithValue("resource", resourceId);
             Assert.Equal(1, Convert.ToInt32(await countCommand.ExecuteScalarAsync()));
+
+            await using var outboxCount = new NpgsqlCommand(
+                "SELECT count(*) FROM portal.reservation_notification_outbox WHERE tenant_id = @tenant",
+                connection);
+            outboxCount.Parameters.AddWithValue("tenant", tenantId);
+            Assert.Equal(1, Convert.ToInt32(await outboxCount.ExecuteScalarAsync()));
         }
         finally
         {
+            await using (var cleanup = new NpgsqlCommand(
+                "DELETE FROM portal.reservation_notification_outbox WHERE tenant_id = @tenant",
+                connection))
+            {
+                cleanup.Parameters.AddWithValue("tenant", tenantId);
+                await cleanup.ExecuteNonQueryAsync();
+            }
             await using (var cleanup = new NpgsqlCommand(
                 "DELETE FROM portal.reservation_configuration_audit_events WHERE tenant_id = @tenant AND resource_id = @resource",
                 connection))
@@ -177,13 +195,18 @@ public sealed class ReservationStoreConcurrencyTests
         if (string.IsNullOrWhiteSpace(connectionString))
             return;
 
-        var migrationPath = FindRepositoryFile(
+        var reservationMigrationPath = FindRepositoryFile(
             Path.Combine("database", "postgresql", "007_reservation_modules_foundation.sql"));
+        var outboxMigrationPath = FindRepositoryFile(
+            Path.Combine("database", "postgresql", "008_reservation_notification_outbox.sql"));
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
-        await using (var migration = new NpgsqlCommand(
-            await File.ReadAllTextAsync(migrationPath), connection))
+        foreach (var migrationPath in new[] { reservationMigrationPath, outboxMigrationPath })
+        {
+            await using var migration = new NpgsqlCommand(
+                await File.ReadAllTextAsync(migrationPath), connection);
             await migration.ExecuteNonQueryAsync();
+        }
 
         var tenantId = Guid.NewGuid();
         var communityId = Guid.NewGuid();
