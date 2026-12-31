@@ -129,6 +129,15 @@ app.MapPost("/api/billing/quote", quoteHandler).AllowAnonymous();
 app.MapGet("/billing/services", servicesHandler).AllowAnonymous();
 app.MapGet("/api/billing/services", servicesHandler).AllowAnonymous();
 
+Func<string, PortalPlanEntitlementsPolicy, IResult> entitlementsHandler =
+    (package, policy) =>
+    {
+        try { return Results.Ok(policy.Evaluate(package)); }
+        catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+    };
+app.MapGet("/billing/entitlements", entitlementsHandler).AllowAnonymous();
+app.MapGet("/api/billing/entitlements", entitlementsHandler).AllowAnonymous();
+
 app.Run();
 
 public partial class Program { }
