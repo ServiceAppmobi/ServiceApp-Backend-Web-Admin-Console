@@ -108,3 +108,8 @@ GitHub Actions run **52935939464** on commit `681b0342e2e4c6ba024e1d0423ddc2c083
 ## Twilio sender implementation status (31 December 2026)
 
 `src/ServiceApp.WebPortal.Api/Notifications/TwilioSmsSender.cs` submits form-encoded messages to the Twilio Messages REST endpoint using runtime-only account credentials. It validates E.164 destinations and requires exactly one of `TWILIO_FROM_NUMBER` or `TWILIO_MESSAGING_SERVICE_SID`. Provider response bodies are not included in thrown errors. The sender is registered through `IHttpClientFactory` with a 20-second client timeout. Unit tests are in `tests/ServiceApp.WebPortal.Api.Tests/TwilioSmsSenderTests.cs`. This component is not yet called by a worker, and `Notifications:DeliveryEnabled` remains false.
+
+
+## Outbox input validation tests (31 December 2026)
+
+`tests/ServiceApp.WebPortal.Api.Tests/PortalReservationOutboxStoreValidationTests.cs` adds pre-database validation coverage for empty tenant/event/lease identifiers, batch sizes outside 1–100, and unsafe or oversized retry error codes. GitHub Actions run **52939197294** on commit `c4d62a2515901b26f260060f00ff7cf8369cf27b` completed successfully: container initialization, checkout, .NET setup, Restore, Build and Test all passed. These tests verify rejection before a database connection is opened; they do not replace PostgreSQL integration tests or provider delivery tests.
