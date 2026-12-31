@@ -16,6 +16,20 @@ permissions:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: portal_identity_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d portal_identity_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -26,4 +40,6 @@ jobs:
       - name: Build
         run: dotnet build tests/ServiceApp.WebPortal.Api.Tests/ServiceApp.WebPortal.Api.Tests.csproj --configuration Release --no-restore
       - name: Test
+        env:
+          PORTAL_IDENTITY_TEST_CONNECTION_STRING: Host=localhost;Port=5432;Database=portal_identity_test;Username=postgres;Password=postgres
         run: dotnet test tests/ServiceApp.WebPortal.Api.Tests/ServiceApp.WebPortal.Api.Tests.csproj --configuration Release --no-build

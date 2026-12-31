@@ -1,6 +1,8 @@
 # Property Manager Portal — billing implementation specification
 
-**Status:** implementation specification / not yet approved for production activation  
+**Status:** implementation specification / not yet approved for production activation
+
+**Code status update (2026-12-30):** the dedicated Portal API branch now reads country availability from Dynamics entity `new_panstwo` using `new_kodpanstwa`, `new_basic2`, `new_profesional2` and `new_enterprise2`. The live Stripe catalog response is annotated with the CRM availability flag, and quote requests are rejected when the corresponding country/package flag is not enabled. Only active Dynamics Country rows are considered; missing/unknown package codes fail closed. The API exposes read-only catalog/availability and quote routes only. This is source-code implementation plus unit-test coverage; no live CRM/Stripe runtime verification or production deployment has been performed.  
 **Legal entity:** Hexagon Digital Service Delivery Ltd (Hexagon DSD)  
 **Stripe account:** Hexagon DSD live account `acct_1Kr8f3FIDTk8pH4C`  
 **Scope:** Property Manager Portal only. This specification does not apply to the ServiceApp mobile apps, AI Receptionist, or SERVICEAPP S.L.

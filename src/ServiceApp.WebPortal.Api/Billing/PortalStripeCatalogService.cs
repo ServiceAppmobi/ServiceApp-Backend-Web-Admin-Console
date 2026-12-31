@@ -152,8 +152,12 @@ public sealed class PortalStripeCatalogService(HttpClient http, IConfiguration c
 
     public async Task<PortalStripeQuote> QuoteAsync(PortalStripeQuoteRequest request, CancellationToken cancellationToken = default)
     {
+        if (request is null)
+            throw new ArgumentNullException(nameof(request));
         if (request.UnitCount <= 0)
             throw new ArgumentOutOfRangeException(nameof(request.UnitCount), "At least one property is required.");
+        if (string.IsNullOrWhiteSpace(request.CountryCode) || string.IsNullOrWhiteSpace(request.PackageCode))
+            throw new ArgumentException("A valid country and Basic, Pro or Enterprise package are required.");
 
         var country = request.CountryCode.Trim().ToUpperInvariant();
         var package = request.PackageCode.Trim().ToLowerInvariant();

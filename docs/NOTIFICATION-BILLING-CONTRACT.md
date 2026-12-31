@@ -27,6 +27,13 @@ Server-derived fields:
 | SMS | Usage-based, per segment | Yes |
 | WhatsApp | Usage-based by applicable category | Yes |
 
+## Expiring-document reminder policy
+- Automatic expiry reminders are system notifications, never manual InApp billable sends.
+- Basic receives email reminders only; email is included in the subscription.
+- Pro and Enterprise may receive email and SMS reminders, subject to country-specific SMS usage billing.
+- Bulk reminder summaries are available to Pro and Enterprise only.
+- A reminder is not considered delivered until the provider callback or equivalent delivery evidence is recorded.
+
 ## State model
 `Pending -> Accepted -> Delivered` with terminal `Failed` or `Undelivered` states where provider callbacks support them. Provider acceptance and final delivery are distinct facts.
 
