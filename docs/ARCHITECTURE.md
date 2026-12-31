@@ -29,10 +29,10 @@ All Website/Property Manager commercial transactions belong to Hexagon Digital S
 - Each logical send has a tenant-scoped idempotency key with a unique database constraint.
 - Retries with the same key return the existing operation and never create another provider send or billable usage row.
 - Usage is recorded once only after provider acceptance/confirmation, with provider message ID and status.
-- Manual InApp is billable; system/automatic InApp is not.
+- All confirmed delivered InApp notifications (manual and system) consume the same prepaid bundle; overage applies only after the bundle is exhausted.
 - Email usage and actual provider cost are tracked, but customer billable amount is zero because email is included in subscription.
-- SMS units are segments; WhatsApp billing separates message/template categories and relevant Meta/provider fees.
-- No hard-coded local prices until provider cost, carrier/Meta fees, FX, taxes and approved margin are known.
+- SMS, WhatsApp and InApp use prepaid monthly bundles charged upfront, then per-unit overage after quota. SMS units are segments; WhatsApp billing preserves message/template category and relevant Meta/provider fees.
+- No country offer is enabled until localized Stripe prices, provider costs, carrier/Meta fees, FX, taxes and margin approval are present. Archive storage includes 1 decimal GB per community; each started additional GB is billed monthly.
 
 ## Security
 - Authentication and tenant authorization are required for every business endpoint.
