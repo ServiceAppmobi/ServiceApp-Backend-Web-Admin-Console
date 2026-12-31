@@ -55,7 +55,8 @@ public sealed class PortalCountryResolver(IConfiguration configuration)
     private PortalCountryResolution Build(string country, string source)
     {
         var configuredCurrency = configuration[$"Pricing:CountryCurrencies:{country}"];
-        var currency = NormalizeCurrency(configuredCurrency) ?? CountryCurrencyMap.GetValueOrDefault(country) ?? "EUR";
+        var currency = NormalizeCurrency(configuredCurrency) ?? CountryCurrencyMap.GetValueOrDefault(country) ??
+            NormalizeCurrency(configuration["Pricing:DefaultCurrency"]) ?? "USD";
         return new PortalCountryResolution(country, currency, source);
     }
 
@@ -75,7 +76,14 @@ public sealed class PortalCountryResolver(IConfiguration configuration)
             ["DE"] = "EUR", ["IT"] = "EUR", ["NL"] = "EUR", ["BE"] = "EUR",
             ["AT"] = "EUR", ["FI"] = "EUR", ["GR"] = "EUR", ["BR"] = "BRL",
             ["MX"] = "MXN", ["US"] = "USD", ["GB"] = "GBP", ["CA"] = "CAD",
-            ["AR"] = "ARS", ["CL"] = "CLP", ["CO"] = "COP", ["SG"] = "SGD",
-            ["HK"] = "HKD", ["PH"] = "PHP", ["VN"] = "VND", ["ID"] = "IDR"
+            ["BZ"] = "BZD", ["CR"] = "CRC", ["SV"] = "USD", ["GT"] = "GTQ",
+            ["HN"] = "HNL", ["NI"] = "NIO", ["PA"] = "USD", ["AG"] = "XCD",
+            ["BS"] = "BSD", ["BB"] = "BBD", ["DM"] = "XCD", ["DO"] = "DOP",
+            ["GD"] = "XCD", ["HT"] = "HTG", ["JM"] = "JMD", ["KN"] = "XCD",
+            ["LC"] = "XCD", ["VC"] = "XCD", ["TT"] = "TTD", ["AR"] = "ARS",
+            ["BO"] = "BOB", ["CL"] = "CLP", ["CO"] = "COP", ["EC"] = "USD",
+            ["GY"] = "GYD", ["PY"] = "PYG", ["PE"] = "PEN", ["SR"] = "SRD",
+            ["UY"] = "UYU", ["VE"] = "VES", ["SG"] = "SGD", ["HK"] = "HKD",
+            ["PH"] = "PHP", ["VN"] = "VND", ["ID"] = "IDR"
         };
 }
