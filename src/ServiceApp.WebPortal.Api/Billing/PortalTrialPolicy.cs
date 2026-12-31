@@ -51,13 +51,6 @@ public static class PortalTrialPolicy
                 PortalTrialAccessMode.Full, true, false);
         }
 
-        if (status is "cancelled" or "canceled" or "suspended" or "unpaid" or "incomplete_expired")
-        {
-            return new PortalTrialDecision(
-                startedAt, endsAt, 0, PortalTrialReminder.Expired,
-                PortalTrialAccessMode.BillingOnly, true, true);
-        }
-
         var remaining = endsAt - now.ToUniversalTime();
         if (remaining <= TimeSpan.Zero)
         {
