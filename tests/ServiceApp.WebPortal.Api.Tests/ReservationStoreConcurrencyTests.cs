@@ -138,6 +138,16 @@ public sealed class ReservationStoreConcurrencyTests
                 connection);
             outboxCount.Parameters.AddWithValue("tenant", tenantId);
             Assert.Equal(1, Convert.ToInt32(await outboxCount.ExecuteScalarAsync()));
+
+            await using var outboxEvent = new NpgsqlCommand(
+                "SELECT event_type, payload::text FROM portal.reservation_notification_outbox WHERE tenant_id = @tenant",
+                connection);
+            outboxEvent.Parameters.AddWithValue("tenant", tenantId);
+            await using var outboxReader = await outboxEvent.ExecuteReaderAsync();
+            Assert.True(await outboxReader.ReadAsync());
+            Assert.Equal("reservation.created", outboxReader.GetString(0));
+            using var payload = JsonDocument.Parse(outboxReader.GetString(1));
+            Assert.Equal("reservation.created", payload.RootElement.GetProperty("eventType").GetString());
         }
         finally
         {
