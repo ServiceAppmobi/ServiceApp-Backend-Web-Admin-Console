@@ -238,11 +238,49 @@ public sealed class ReservationStoreConcurrencyTests
             Assert.False(await outboxStore.MarkSentAsync(
                 tenantId, sentItem.Id, sentItem.LeaseToken, CancellationToken.None));
 
+            // An expired lease can be reclaimed, but its previous fencing token
+            // must no longer be able to complete the event.
             var retryItem = claimed[1];
-            Assert.True(await outboxStore.ScheduleRetryAsync(
-                tenantId, retryItem.Id, retryItem.LeaseToken, "provider_timeout", CancellationToken.None));
+            await using (var expireLease = new NpgsqlCommand(
+                "UPDATE portal.reservation_notification_outbox SET lease_until = now() - interval '1 second' WHERE tenant_id = @tenant AND id = @id",
+                connection))
+            {
+                expireLease.Parameters.AddWithValue("tenant", tenantId);
+                expireLease.Parameters.AddWithValue("id", retryItem.Id);
+                Assert.Equal(1, await expireLease.ExecuteNonQueryAsync());
+            }
+            var reclaimed = await outboxStore.ClaimBatchAsync(tenantId, 10, CancellationToken.None);
+            var reclaimedItem = Assert.Single(reclaimed);
+            Assert.Equal(retryItem.Id, reclaimedItem.Id);
+            Assert.NotEqual(retryItem.LeaseToken, reclaimedItem.LeaseToken);
             Assert.False(await outboxStore.MarkSentAsync(
                 tenantId, retryItem.Id, retryItem.LeaseToken, CancellationToken.None));
+            Assert.True(await outboxStore.MarkSentAsync(
+                tenantId, reclaimedItem.Id, reclaimedItem.LeaseToken, CancellationToken.None));
+
+            // Expired work at the attempt limit becomes terminally failed
+            // instead of being leased indefinitely.
+            var exhaustedItem = claimed[2];
+            await using (var exhaustLease = new NpgsqlCommand("""
+                UPDATE portal.reservation_notification_outbox
+                SET max_attempts = attempt_count,
+                    lease_until = now() - interval '1 second'
+                WHERE tenant_id = @tenant AND id = @id
+                """, connection))
+            {
+                exhaustLease.Parameters.AddWithValue("tenant", tenantId);
+                exhaustLease.Parameters.AddWithValue("id", exhaustedItem.Id);
+                Assert.Equal(1, await exhaustLease.ExecuteNonQueryAsync());
+            }
+            Assert.Empty(await outboxStore.ClaimBatchAsync(tenantId, 10, CancellationToken.None));
+            await using var terminalStatus = new NpgsqlCommand(
+                "SELECT status FROM portal.reservation_notification_outbox WHERE tenant_id = @tenant AND id = @id",
+                connection);
+            terminalStatus.Parameters.AddWithValue("tenant", tenantId);
+            terminalStatus.Parameters.AddWithValue("id", exhaustedItem.Id);
+            Assert.Equal("failed", (string?)await terminalStatus.ExecuteScalarAsync());
+            Assert.False(await outboxStore.MarkSentAsync(
+                tenantId, exhaustedItem.Id, exhaustedItem.LeaseToken, CancellationToken.None));
         }
         finally
         {
