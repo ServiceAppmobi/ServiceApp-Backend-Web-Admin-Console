@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS portal.usage_ledger
     billing_period_start date NOT NULL,
     billing_period_end date NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
-    CONSTRAINT ck_usage_ledger_type CHECK (usage_type IN ('sms_segment', 'whatsapp_message', 'manual_inapp_delivery', 'email_delivery', 'archive_bytes_overage')),
+    CONSTRAINT ck_usage_ledger_type CHECK (usage_type IN ('sms_segment', 'whatsapp_message', 'inapp_delivery', 'email_delivery', 'archive_bytes_overage')),
     CONSTRAINT ck_usage_ledger_source CHECK (source_type IN ('manual', 'system', 'storage_snapshot')),
     CONSTRAINT ck_usage_ledger_status CHECK (delivery_status IN ('recorded', 'accepted', 'delivered', 'failed', 'undelivered', 'reconciled')),
     CONSTRAINT ck_usage_ledger_quantity CHECK (quantity >= 0 AND included_quantity >= 0 AND billable_quantity >= 0),
