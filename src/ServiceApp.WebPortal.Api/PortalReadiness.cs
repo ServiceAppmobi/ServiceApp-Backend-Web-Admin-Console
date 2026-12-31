@@ -1,3 +1,5 @@
+using ServiceApp.WebPortal.Api.Notifications;
+
 namespace ServiceApp.WebPortal.Api;
 
 public static class PortalReadiness
@@ -38,6 +40,8 @@ public static class PortalReadiness
             configuration["Stripe:SecretKey"] ??
             configuration["STRIPE_SECRET_KEY"]))
             missing.Add("STRIPE_SECRET_KEY");
+
+        missing.AddRange(PortalNotificationConfiguration.GetMissingOrInvalidConfiguration(configuration));
 
         return missing;
     }
