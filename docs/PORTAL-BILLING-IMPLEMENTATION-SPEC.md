@@ -47,16 +47,16 @@ The bundle products are optional fixed-quota add-ons, not evidence of usage mete
 - A tenant cannot change its country, currency, Stripe customer or price by sending client-side values. Resolve these server-side from the verified tenant and billing profile.
 - Basic trial: 30 days from the tenant/account creation timestamp, not from first login or first property activation. Trial eligibility and start/end timestamps must be immutable audit facts.
 - Residents are unlimited in all packages.
-- The package includes 250 MB of document archive storage per billable unit. Storage above the included allowance is separately billable according to an approved local tariff.
+- The package includes 1 GB of document archive storage per community, independent of unit or resident count. Each started additional GB above 1 GB is billed monthly as a separate storage quantity.
 
 ### Package entitlements
 
 | Capability | Basic | Pro | Enterprise |
 |---|---|---|---|
 | Resident accounts | Unlimited | Unlimited | Unlimited |
-| Included archive | 250 MB/unit | 250 MB/unit | 250 MB/unit |
+| Included archive | 1 GB/community | 1 GB/community | 1 GB/community |
 | Email notifications | Included | Included | Included |
-| System InApp notifications | Free | Free | Free |
+| InApp notifications (manual and system) | Prepaid bundle + overage | Prepaid bundle + overage | Prepaid bundle + overage |
 | Manual InApp notifications | Billable on confirmed delivery | Billable on confirmed delivery | Billable on confirmed delivery |
 | Community notices, documents, requests | Included | Included | Included |
 | Basic calendars and reservations | Included | Included | Included |
@@ -87,11 +87,11 @@ Exact feature flags, AI quotas and support response commitments must be defined 
 | Channel / usage | Customer billing rule | Required evidence |
 |---|---|---|
 | Email | Included in subscription; no per-message customer charge | Provider accepted/sent status; retain provider cost |
-| System / automatic InApp | Free | System source classification |
-| Manual InApp | Billable only when actually delivered to the resident | Delivery/read/inbox-availability confirmation according to the agreed product definition |
+| InApp (manual and system) | Prepaid monthly bundle; bill each additional delivered notification after quota | Confirmed delivery
+| InApp (manual and system) | Consumes the same prepaid bundle; overage only after confirmed delivery | Delivery/inbox-availability confirmation
 | SMS | Billable by actual SMS segments, not API calls or recipient count | Provider message ID, segment count and accepted/delivery status |
 | WhatsApp | Billable by applicable message/template category and actual provider charge rules | Provider message ID, category, country, accepted/delivery status |
-| Archive storage | 250 MB per billable unit included; bill only measured excess | Monthly storage snapshot with tenant, unit entitlement and measured bytes |
+| Archive storage | 1 GB per community included; bill each started additional GB per month from measured storage snapshots | Monthly storage snapshot with tenant, unit entitlement and measured bytes |
 
 Do not bill a failed or rejected send unless the provider contract demonstrably charges for that failure. Record actual provider cost separately from customer billable amount. Never bill a request merely because the Portal invoked a send function.
 
@@ -140,7 +140,7 @@ The live Hexagon account currently returned no Billing Meter records or meter ev
 
 1. `portal_sms_segments` — aggregate actual billable SMS segments.
 2. `portal_whatsapp_billable_messages` — include category/country dimensions needed by the approved tariff.
-3. `portal_manual_inapp_delivered` — count confirmed billable manual InApp deliveries.
+3. `portal_inapp_delivered` — count all confirmed billable InApp deliveries (manual and system), after the prepaid bundle is consumed.
 4. `portal_archive_overage_bytes` — record measured bytes above the included tenant allowance, with an explicit period and conversion rule.
 
 Do not create meters until event names, customer mapping, aggregation formula, unit definition, pricing, idempotency and webhook reconciliation are agreed. Stripe meter events must be emitted only from the trusted backend after the corresponding usage ledger transaction is committed. Never accept browser-reported usage.
@@ -192,7 +192,7 @@ The following cannot safely be inferred from the current Stripe catalogue:
 - quantity discount tiers and whether annual prepayment is offered;
 - SMS tariff per segment and treatment of failed/undelivered messages;
 - WhatsApp rates by category, country and provider cost;
-- manual InApp charge unit and exact definition of delivery;
+- exact InApp delivery confirmation contract and local prepaid-bundle/overage prices;
 - archive overage unit (GB-month or another unit), rounding and rate;
 - country-by-country tax registration, tax code and inclusive/exclusive treatment;
 - final month-end timezone and provider callback grace period;
