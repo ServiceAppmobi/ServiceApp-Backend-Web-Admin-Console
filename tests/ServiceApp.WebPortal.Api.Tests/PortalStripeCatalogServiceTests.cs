@@ -19,7 +19,8 @@ public sealed class PortalStripeCatalogServiceTests
         var brazil = Assert.Single(catalog, x => x.CountryCode == "BR" && x.PackageCode == "basic");
         Assert.Equal("🇧🇷", brazil.CountryFlag);
         Assert.Equal("BRL", brazil.CurrencyCode);
-        Assert.Equal(14500, brazil.MinimumAmountMinor);
+        Assert.Equal(0, brazil.MinimumAmountMinor);
+        Assert.Null(brazil.MinimumPriceId);
         Assert.Equal(290, brazil.UnitAmountMinor);
         Assert.Equal("unspecified", brazil.TaxBehavior);
 
@@ -39,10 +40,11 @@ public sealed class PortalStripeCatalogServiceTests
 
         Assert.Equal("BRL", quote.CurrencyCode);
         Assert.Equal("🇧🇷", quote.CountryFlag);
-        Assert.Equal(43_500, quote.GrossAmountMinor);
+        Assert.Equal(29_000, quote.GrossAmountMinor);
         Assert.Equal(0.05m, quote.DiscountRate);
-        Assert.Equal(2_175, quote.DiscountAmountMinor);
-        Assert.Equal(41_325, quote.NetAmountMinor);
+        Assert.Equal(1_450, quote.DiscountAmountMinor);
+        Assert.Equal(27_550, quote.NetAmountMinor);
+        Assert.Null(quote.MinimumPriceId);
         Assert.Equal("unspecified", quote.TaxBehavior);
     }
 
