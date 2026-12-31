@@ -339,6 +339,17 @@ public sealed class ReservationStoreConcurrencyTests
                 resourceJson.GetProperty("attributes").ValueKind);
             Assert.Equal(JsonValueKind.Object,
                 resourceJson.GetProperty("moduleOptions").ValueKind);
+
+            var calendar = await store.GetAvailabilityCalendarAsync(
+                tenantId, communityId, "pool",
+                DateTimeOffset.UtcNow.AddDays(1),
+                DateTimeOffset.UtcNow.AddDays(2),
+                1, 100, CancellationToken.None);
+            var calendarJson = JsonSerializer.SerializeToElement(calendar);
+            Assert.Equal(JsonValueKind.Array, calendarJson.GetProperty("resources").ValueKind);
+            Assert.Equal(JsonValueKind.Array, calendarJson.GetProperty("reservations").ValueKind);
+            Assert.Equal(JsonValueKind.Array, calendarJson.GetProperty("blocks").ValueKind);
+            Assert.Single(calendarJson.GetProperty("resources").EnumerateArray());
         }
         finally
         {
