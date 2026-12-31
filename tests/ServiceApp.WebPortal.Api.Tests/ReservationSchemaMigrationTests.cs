@@ -13,7 +13,8 @@ public sealed class ReservationSchemaMigrationTests
         "reservation_availability_blocks",
         "reservations",
         "reservation_audit_events",
-        "reservation_configuration_audit_events"
+        "reservation_configuration_audit_events",
+        "reservation_notification_outbox"
     ];
 
     [Fact]
@@ -24,15 +25,20 @@ public sealed class ReservationSchemaMigrationTests
         if (string.IsNullOrWhiteSpace(connectionString))
             return; // Local runs without the CI PostgreSQL service still execute the unit suite.
 
-        var migrationPath = FindRepositoryFile(
+        var reservationMigrationPath = FindRepositoryFile(
             Path.Combine("database", "postgresql", "007_reservation_modules_foundation.sql"));
-        var migrationSql = await File.ReadAllTextAsync(migrationPath);
+        var outboxMigrationPath = FindRepositoryFile(
+            Path.Combine("database", "postgresql", "008_reservation_notification_outbox.sql"));
 
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
 
-        await using (var migration = new NpgsqlCommand(migrationSql, connection))
+        foreach (var migrationPath in new[] { reservationMigrationPath, outboxMigrationPath })
+        {
+            var migrationSql = await File.ReadAllTextAsync(migrationPath);
+            await using var migration = new NpgsqlCommand(migrationSql, connection);
             await migration.ExecuteNonQueryAsync();
+        }
 
         var tableNames = string.Join(", ", ReservationTables.Select(x => $"'{x}'"));
         var rlsSql = $"""
