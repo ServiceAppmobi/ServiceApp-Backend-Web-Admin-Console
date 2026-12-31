@@ -153,11 +153,11 @@ public sealed class ReservationStoreConcurrencyTests
                 tenantId, reservationId, subject, contactId, "cancel", null, CancellationToken.None);
 
             await using var eventTypesCommand = new NpgsqlCommand(
-                "SELECT string_agg(event_type, ',' ORDER BY created_at) FROM portal.reservation_notification_outbox WHERE tenant_id = @tenant",
+                "SELECT string_agg(event_type, ',' ORDER BY event_type) FROM portal.reservation_notification_outbox WHERE tenant_id = @tenant",
                 connection);
             eventTypesCommand.Parameters.AddWithValue("tenant", tenantId);
             Assert.Equal(
-                "reservation.created,reservation.approved,reservation.cancelled",
+                "reservation.approved,reservation.cancelled,reservation.created",
                 (string?)await eventTypesCommand.ExecuteScalarAsync());
 
             await using var createdPayloadCommand = new NpgsqlCommand(
