@@ -1,6 +1,6 @@
 # Portal Stripe catalogue and billing integration
 
-**Implementation branch:** `feature/portal-stripe-catalog-entitlements`  
+**Implementation branch:** `feature/portal-stripe-catalog-entitlements-v2`  
 **Stripe account:** Hexagon DSD only (`acct_1Kr8f3FIDTk8pH4C`)  
 **Scope:** Property Manager Portal only. No ServiceApp mobile, iOS/Android, AI Receptionist or SERVICEAPP S.L. changes.
 
