@@ -64,6 +64,14 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         return connection;
     }
 
+    // PostgreSQL jsonb values must be emitted as JSON values, not JSON-encoded strings.
+    // Clone the root element so it remains valid after the temporary document is disposed.
+    private static JsonElement ReadJsonElement(NpgsqlDataReader reader, int ordinal)
+    {
+        using var document = JsonDocument.Parse(reader.GetString(ordinal));
+        return document.RootElement.Clone();
+    }
+
     private static async Task SetTenantContextAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
@@ -105,7 +113,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
                 cancellationDeadlineMinutes = reader.GetInt32(5),
                 requiresApproval = reader.GetBoolean(6),
                 policyVersion = reader.GetInt32(7),
-                operatingHours = reader.GetString(8)
+                operatingHours = ReadJsonElement(reader, 8)
             });
         await reader.CloseAsync();
         await transaction.CommitAsync(ct);
@@ -147,12 +155,12 @@ public sealed class PortalReservationStore(IConfiguration configuration)
                 capacity = reader.GetInt32(3),
                 exclusive = reader.GetBoolean(4),
                 active = reader.GetBoolean(5),
-                attributes = reader.GetString(6),
+                attributes = ReadJsonElement(reader, 6),
                 slotDurationMinutes = reader.GetInt32(7),
                 maximumReservationMinutes = reader.GetInt32(8),
                 turnoverBufferMinutes = reader.GetInt32(9),
                 maximumPartySize = reader.GetInt32(10),
-                moduleOptions = reader.GetString(11)
+                moduleOptions = ReadJsonElement(reader, 11)
             });
         await reader.CloseAsync();
         await transaction.CommitAsync(ct);
@@ -1051,7 +1059,7 @@ public sealed class PortalReservationStore(IConfiguration configuration)
                 endsAt = reader.GetFieldValue<DateTimeOffset>(4),
                 status = reader.GetString(5),
                 partySize = reader.GetInt32(6),
-                details = reader.GetString(7),
+                details = ReadJsonElement(reader, 7),
                 requestedByCrmContactId = reader.GetGuid(8),
                 createdAt = reader.GetFieldValue<DateTimeOffset>(9)
             });
