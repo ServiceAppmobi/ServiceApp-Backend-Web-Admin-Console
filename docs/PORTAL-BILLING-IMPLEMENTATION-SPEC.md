@@ -38,6 +38,20 @@ These findings describe Stripe records only. They do not prove that no applicati
 
 The bundle products are optional fixed-quota add-ons, not evidence of usage metering. The overage prices are one-time prices; do not assume they automatically invoice monthly or that their unit prices are economically correct until cost and margin validation is complete.
 
+## Basic trial behavior — confirmed product rule (31 December 2026)
+
+- A new Basic trial starts automatically from the server-verified Dynamics CRM community/account creation timestamp. It lasts exactly 30 days.
+- No payment method or card is required to start or use the trial.
+- The Portal must display a prominent in-app popup before expiry. The first reminder appears when seven days or fewer remain; a final reminder appears when one day or fewer remains. The popup states the exact expiry date and remaining time and offers a secure card-payment action.
+- The payment action opens a server-created Stripe Checkout Session for the selected community's server-resolved active country/package price. The browser never supplies a Stripe Price ID, amount, customer ID, or tenant authorization.
+- If the trial expires without a successful paid subscription, the tenant moves to a suspended/billing-only state. All paid Portal features and write operations are blocked. Only authentication/session recovery, billing status, invoice/payment history, card payment/Checkout and support/contact routes remain available.
+- Do not delete, hide, or make tenant documents/data inaccessible for export or statutory retention solely because the trial expired. Preserve the tenant's data while restricting application functionality.
+- A verified Stripe webhook confirming an active paid subscription restores full access. A browser redirect from Checkout is not proof of payment.
+- The popup must continue to be shown on subsequent Portal visits until payment succeeds or the tenant is suspended; the expired-state payment prompt remains visible while access is restricted.
+- A trial must not be restarted by repeated login, community selection, browser storage reset, or changing the client clock. Store the immutable start/end timestamps and derive the decision on the server.
+
+The API's pure policy implementation is `PortalTrialPolicy`; tests cover the no-card start, seven-day and one-day reminders, expiry suspension, and active-subscription restoration. This policy is not yet a substitute for wiring authenticated tenant status, CRM creation timestamps, Stripe Checkout, signed webhooks, and server-side entitlement enforcement.
+
 ## 2. Commercial model
 
 ### Tenant and subscription boundary
