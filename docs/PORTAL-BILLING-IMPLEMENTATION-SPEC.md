@@ -57,7 +57,6 @@ The bundle products are optional fixed-quota add-ons, not evidence of usage mete
 | Included archive | 1 GB/community | 1 GB/community | 1 GB/community |
 | Email notifications | Included | Included | Included |
 | InApp notifications (manual and system) | Prepaid bundle + overage | Prepaid bundle + overage | Prepaid bundle + overage |
-| InApp notifications (manual and system) | Prepaid bundle + overage | Prepaid bundle + overage | Prepaid bundle + overage |
 | Community notices, documents, requests | Included | Included | Included |
 | Basic calendars and reservations | Included | Included | Included |
 | Finance, arrears and payment reminders | — | Included | Included |
@@ -87,11 +86,10 @@ Exact feature flags, AI quotas and support response commitments must be defined 
 | Channel / usage | Customer billing rule | Required evidence |
 |---|---|---|
 | Email | Included in subscription; no per-message customer charge | Provider accepted/sent status; retain provider cost |
-| InApp (manual and system) | Prepaid monthly bundle; bill each additional delivered notification after quota | Confirmed delivery
-| InApp (manual and system) | Consumes the same prepaid bundle; overage only after confirmed delivery | Delivery/inbox-availability confirmation
-| SMS | Billable by actual SMS segments, not API calls or recipient count | Provider message ID, segment count and accepted/delivery status |
-| WhatsApp | Billable by applicable message/template category and actual provider charge rules | Provider message ID, category, country, accepted/delivery status |
-| Archive storage | 1 GB per community included; bill each started additional GB per month from measured storage snapshots | Monthly storage snapshot with tenant, unit entitlement and measured bytes |
+| InApp (manual and system) | Prepaid monthly bundle; overage per confirmed delivered notification after quota | Delivery/inbox-availability confirmation |
+| SMS | Prepaid monthly bundle; overage per actual SMS segment after quota | Provider message ID, segment count and delivery status |
+| WhatsApp | Prepaid monthly bundle; overage per billable message, preserving country/category | Provider message ID, category, country and delivery status |
+| Archive storage | 1 GB per community included; bill each started additional GB per month from measured storage snapshots | Monthly storage snapshot with tenant and measured bytes |
 
 Do not bill a failed or rejected send unless the provider contract demonstrably charges for that failure. Record actual provider cost separately from customer billable amount. Never bill a request merely because the Portal invoked a send function.
 
