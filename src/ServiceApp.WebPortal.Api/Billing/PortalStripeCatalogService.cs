@@ -85,11 +85,19 @@ public sealed class PortalStripeCatalogService(HttpClient http, IConfiguration c
         foreach (var price in prices)
         {
             if (!IsMonthlyRecurring(price) || !price.TryGetProperty("product", out var product) ||
-                product.ValueKind != JsonValueKind.Object)
+                product.ValueKind != JsonValueKind.Object ||
+                !product.TryGetProperty("active", out var productActive) ||
+                productActive.ValueKind != JsonValueKind.True)
                 continue;
 
             var metadata = product.TryGetProperty("metadata", out var m) ? m : default;
             if (ReadString(metadata, "product_family") != ProductFamily)
+                continue;
+
+            var productCurrency = ReadString(metadata, "currency");
+            var priceCurrency = ReadString(price, "currency");
+            if (string.IsNullOrWhiteSpace(productCurrency) ||
+                !string.Equals(productCurrency, priceCurrency, StringComparison.OrdinalIgnoreCase))
                 continue;
 
             var productId = ReadString(product, "id");
@@ -136,8 +144,8 @@ public sealed class PortalStripeCatalogService(HttpClient http, IConfiguration c
 
             catalog.Add(new PortalStripeCatalogItem(
                 country, countryName, flag, currency, plan, CatalogVersion,
-                minimum.ValueKind == JsonValueKind.Object ? ReadString(minimum, "id") : null,
-                minimum.ValueKind == JsonValueKind.Object ? ReadLong(minimum, "unit_amount") : 0,
+                null,
+                0,
                 ReadString(unit, "id")!,
                 ReadLong(unit, "unit_amount"),
                 taxBehavior,
@@ -165,13 +173,15 @@ public sealed class PortalStripeCatalogService(HttpClient http, IConfiguration c
         if (item is null)
             throw new KeyNotFoundException("No active Stripe monthly price exists for this country and package.");
 
-        var gross = checked(item.MinimumAmountMinor + item.UnitAmountMinor * request.UnitCount);
+        // Portal subscriptions have no minimum monthly fee. Legacy Stripe minimum-price
+        // objects are deliberately not included in the quote.
+        var gross = checked(item.UnitAmountMinor * request.UnitCount);
         var rate = PortalPlanPricingPolicy.DiscountRateFor(request.UnitCount);
         var discount = decimal.ToInt64(decimal.Round(gross * rate, 0, MidpointRounding.AwayFromZero));
 
         return new PortalStripeQuote(
             item.CountryCode, item.CurrencyCode, item.CountryName, item.CountryFlag,
-            item.PackageCode, request.UnitCount, item.MinimumPriceId, item.UnitPriceId,
+            item.PackageCode, request.UnitCount, null, item.UnitPriceId,
             gross, rate, discount, gross - discount, item.TaxBehavior, item.CatalogVersion);
     }
 
