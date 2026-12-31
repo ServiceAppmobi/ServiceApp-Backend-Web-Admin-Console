@@ -1,3 +1,60 @@
+# Portal notification delivery provider configuration
+
+**Required provider routing**
+
+- Email notifications must be delivered through the organisation's Microsoft Exchange service.
+- SMS notifications must be delivered through Twilio.
+- These are separate channels. Do not send email through Twilio, SMS through Exchange, or silently fall back to Resend, a generic SMTP relay, another provider, or the mobile application's notification backend.
+- WhatsApp and voice are not enabled by this notification configuration; they remain separate Twilio capabilities and require their own approved workflows.
+
+## Non-secret application configuration
+
+The committed `appsettings.json` declares only the provider selection:
+
+```json
+{
+  "Notifications": {
+    "Email": { "Provider": "Exchange" },
+    "Sms": { "Provider": "Twilio" }
+  }
+}
+```
+
+Provider selection is not evidence that delivery is active. The current Portal notification outbox is a durable PostgreSQL queue; no hosted delivery worker or provider adapter is currently enabled.
+
+## Runtime secrets and connection settings
+
+Supply credentials only through the approved runtime secret store / environment injection. Never commit credentials, place them in frontend code, or return them from readiness/diagnostic endpoints.
+
+Twilio settings required by the future SMS adapter:
+- `TWILIO_ACCOUNT_SID`
+- `TWILIO_AUTH_TOKEN`
+- Exactly one approved sender configuration: `TWILIO_FROM_NUMBER` or `TWILIO_MESSAGING_SERVICE_SID`
+
+Exchange settings required by the future email adapter:
+- `EXCHANGE_ENDPOINT` (the approved Exchange service endpoint)
+- `EXCHANGE_SENDER_ADDRESS` (the approved sender mailbox)
+- `EXCHANGE_AUTH_SECRET` (secret material for the Exchange authentication method selected by the organisation)
+
+The exact Exchange authentication/transport mode (for example, the organisation's supported Exchange API or SMTP/OAuth arrangement) must be confirmed against the actual Exchange deployment before implementing the adapter. Do not assume Exchange Online, on-premises Exchange, Graph, basic SMTP authentication, or invent an endpoint.
+
+## Delivery rules
+
+1. The worker must read only tenant-scoped outbox events and resolve recipients through verified CRM contact/membership data and approved communication preferences.
+2. Email event → Exchange adapter only. SMS event → Twilio adapter only.
+3. Missing provider configuration, authentication failure, or rejected delivery must be recorded as a safe error code and retried using the existing bounded lease/retry mechanism. Do not mark an event sent before the provider confirms acceptance.
+4. Use a stable idempotency/deduplication key per outbox event and channel. Do not log message bodies, access tokens, phone numbers, email addresses, or provider secrets.
+5. Provider credentials and sender identities must be validated in the dedicated Portal runtime, separately from mobile ServiceApp configuration.
+6. Do not activate a worker, apply production migrations, or send live messages until provider connection details, sender identities, recipient rules, and production deployment are explicitly approved and tested.
+
+## Current implementation boundary
+
+The PostgreSQL outbox, lease fencing and retry storage are implemented. The Exchange/Twilio provider selection is now explicit in non-secret application configuration. Provider adapters, worker scheduling, credential injection, recipient resolution, delivery history UI, and live connectivity tests remain unimplemented. A pending outbox row still means queued, not sent.
+
+All Portal calendars, reservations, audit events and notification queue records remain in the dedicated Portal PostgreSQL database. Dynamics CRM remains the source of truth for CRM-owned contacts, communities, memberships and permissions.
+
+---
+
 # Reservation notification outbox
 
 **Status:** PostgreSQL outbox foundation implemented on the Portal backend branch. This is not a notification delivery service and is not production activated.
