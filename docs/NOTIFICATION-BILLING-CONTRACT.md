@@ -21,11 +21,18 @@ Server-derived fields:
 ## Usage policy
 | Channel/source | Customer charge | Cost tracking |
 |---|---:|---|
-| InApp manual | Billable according to approved local tariff | Yes |
-| InApp system | Free | Yes where applicable |
+| InApp manual and system | Same prepaid monthly bundle; overage per delivered notification after quota | Yes |
+| InApp system | Same prepaid monthly bundle as manual InApp | Yes where applicable |
 | Email | Included in subscription; no per-message charge | Yes |
-| SMS | Usage-based, per segment | Yes |
-| WhatsApp | Usage-based by applicable category | Yes |
+| SMS | Prepaid monthly bundle charged upfront; overage per actual segment after quota | Yes |
+| WhatsApp | Prepaid monthly bundle charged upfront; overage per billable message/category after quota | Yes |
+
+## Bundle and storage billing
+- SMS, WhatsApp and InApp all use the same commercial model: prepaid monthly bundles charged at the beginning of the billing period, followed by per-unit overage after the bundle is exhausted.
+- SMS usage is measured in actual segments; WhatsApp usage retains country and Meta/provider category; InApp usage is measured per confirmed delivered notification, whether manual or system-generated.
+- Failed or rejected sends do not consume the customer bundle unless the provider contract charges for the failed attempt and the approved tariff explicitly permits it.
+- The first 1 decimal GB (1,000,000,000 bytes) of archive storage is included per community, regardless of units or residents. Each started additional GB is billed monthly.
+- Country/currency offers remain unavailable until active localized Stripe prices exist and every required price is explicitly marked margin-approved.
 
 ## State model
 `Pending -> Accepted -> Delivered` with terminal `Failed` or `Undelivered` states where provider callbacks support them. Provider acceptance and final delivery are distinct facts.
@@ -45,6 +52,6 @@ tenant_id, send_id, channel, source_type, status, provider, provider_message_id,
 ## Open dependencies before implementation
 - Confirm Portal identity/tenant model and persistent database.
 - Select actual email provider and credentials.
-- Confirm InApp delivery mechanism (web push, service worker, or in-portal inbox).
+- Confirm the delivery evidence for InApp messages (web push, service worker or in-portal inbox) before counting them against the bundle.
 - Verify Twilio and Meta commercial rates per target country.
 - Verify Hexagon DSD Stripe access before subscription/payment integration.
