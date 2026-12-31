@@ -124,8 +124,6 @@ public sealed class PortalStripeCatalogService(HttpClient http, IConfiguration c
                 string.IsNullOrWhiteSpace(flag))
                 continue;
 
-            var minimum = group.FirstOrDefault(p =>
-                (ReadString(p, "lookup_key") ?? "").Contains("_minimum", StringComparison.Ordinal));
             var unit = group.FirstOrDefault(p =>
                 (ReadString(p, "lookup_key") ?? "").Contains("_per_unit", StringComparison.Ordinal));
 
@@ -136,11 +134,7 @@ public sealed class PortalStripeCatalogService(HttpClient http, IConfiguration c
             if (unit.ValueKind != JsonValueKind.Object)
                 continue;
 
-            var unitTax = ReadString(unit, "tax_behavior") ?? "unspecified";
-            var minimumTax = minimum.ValueKind == JsonValueKind.Object
-                ? ReadString(minimum, "tax_behavior") ?? "unspecified"
-                : unitTax;
-            var taxBehavior = minimumTax == unitTax ? unitTax : "mixed";
+            var taxBehavior = ReadString(unit, "tax_behavior") ?? "unspecified";
 
             catalog.Add(new PortalStripeCatalogItem(
                 country, countryName, flag, currency, plan, CatalogVersion,
