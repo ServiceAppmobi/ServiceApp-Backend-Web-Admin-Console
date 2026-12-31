@@ -281,6 +281,66 @@ public sealed class ReservationStoreConcurrencyTests
             Assert.Equal("failed", (string?)await terminalStatus.ExecuteScalarAsync());
             Assert.False(await outboxStore.MarkSentAsync(
                 tenantId, exhaustedItem.Id, exhaustedItem.LeaseToken, CancellationToken.None));
+
+            // Verify the explicit provider-failure path: a current lease is
+            // returned to pending with a bounded error code and can be claimed
+            // again after its retry delay becomes due.
+            var retryEventId = Guid.NewGuid();
+            await using (var insertRetryEvent = new NpgsqlCommand("""
+                INSERT INTO portal.reservation_notification_outbox
+                  (id, tenant_id, reservation_id, event_type, payload)
+                VALUES (@id, @tenant, @reservation, 'reservation.retry_test',
+                        '{"eventType":"reservation.retry_test"}'::jsonb)
+                """, connection))
+            {
+                insertRetryEvent.Parameters.AddWithValue("id", retryEventId);
+                insertRetryEvent.Parameters.AddWithValue("tenant", tenantId);
+                insertRetryEvent.Parameters.AddWithValue("reservation", reservationId);
+                await insertRetryEvent.ExecuteNonQueryAsync();
+            }
+
+            var firstRetryClaim = Assert.Single(
+                await outboxStore.ClaimBatchAsync(tenantId, 10, CancellationToken.None));
+            Assert.Equal(retryEventId, firstRetryClaim.Id);
+            Assert.True(await outboxStore.ScheduleRetryAsync(
+                tenantId, firstRetryClaim.Id, firstRetryClaim.LeaseToken,
+                "provider_temporary_failure", CancellationToken.None));
+            Assert.False(await outboxStore.MarkSentAsync(
+                tenantId, firstRetryClaim.Id, firstRetryClaim.LeaseToken, CancellationToken.None));
+
+            await using (var retryState = new NpgsqlCommand("""
+                SELECT status, attempt_count, last_error_code
+                FROM portal.reservation_notification_outbox
+                WHERE tenant_id = @tenant AND id = @id
+                """, connection))
+            {
+                retryState.Parameters.AddWithValue("tenant", tenantId);
+                retryState.Parameters.AddWithValue("id", retryEventId);
+                await using var reader = await retryState.ExecuteReaderAsync();
+                Assert.True(await reader.ReadAsync());
+                Assert.Equal("pending", reader.GetString(0));
+                Assert.Equal(1, reader.GetInt32(1));
+                Assert.Equal("provider_temporary_failure", reader.GetString(2));
+            }
+
+            await using (var makeRetryDue = new NpgsqlCommand("""
+                UPDATE portal.reservation_notification_outbox
+                SET available_at = now()
+                WHERE tenant_id = @tenant AND id = @id
+                """, connection))
+            {
+                makeRetryDue.Parameters.AddWithValue("tenant", tenantId);
+                makeRetryDue.Parameters.AddWithValue("id", retryEventId);
+                Assert.Equal(1, await makeRetryDue.ExecuteNonQueryAsync());
+            }
+
+            var secondRetryClaim = Assert.Single(
+                await outboxStore.ClaimBatchAsync(tenantId, 10, CancellationToken.None));
+            Assert.Equal(retryEventId, secondRetryClaim.Id);
+            Assert.Equal(2, secondRetryClaim.AttemptCount);
+            Assert.NotEqual(firstRetryClaim.LeaseToken, secondRetryClaim.LeaseToken);
+            Assert.True(await outboxStore.MarkSentAsync(
+                tenantId, secondRetryClaim.Id, secondRetryClaim.LeaseToken, CancellationToken.None));
         }
         finally
         {
