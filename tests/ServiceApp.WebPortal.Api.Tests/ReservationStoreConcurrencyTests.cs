@@ -24,6 +24,8 @@ public sealed class ReservationStoreConcurrencyTests
             Path.Combine("database", "postgresql", "009_reservation_notification_leases.sql"));
         var expiredLeaseIndexMigrationPath = FindRepositoryFile(
             Path.Combine("database", "postgresql", "010_reservation_notification_expired_lease_index.sql"));
+        var expiredLeaseIndexMigrationPath = FindRepositoryFile(
+            Path.Combine("database", "postgresql", "010_reservation_notification_expired_lease_index.sql"));
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
         foreach (var migrationPath in new[] { reservationMigrationPath, outboxMigrationPath, leaseMigrationPath, expiredLeaseIndexMigrationPath })
@@ -175,6 +177,57 @@ public sealed class ReservationStoreConcurrencyTests
                 "reservation.created",
                 createdPayload.RootElement.GetProperty("eventType").GetString());
 
+            // Verify that the outbox is isolated by tenant for a non-owner runtime role.
+            const string runtimeRoleSql = """
+                DO $do$
+                BEGIN
+                  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'portal_reservation_runtime_test') THEN
+                    EXECUTE 'CREATE ROLE portal_reservation_runtime_test NOLOGIN NOBYPASSRLS';
+                  END IF;
+                END
+                $do$;
+                """;
+            await using (var roleCommand = new NpgsqlCommand(runtimeRoleSql, connection))
+                await roleCommand.ExecuteNonQueryAsync();
+            await using (var grantCommand = new NpgsqlCommand(
+                "GRANT USAGE ON SCHEMA portal TO portal_reservation_runtime_test; GRANT SELECT ON portal.reservation_notification_outbox TO portal_reservation_runtime_test",
+                connection))
+                await grantCommand.ExecuteNonQueryAsync();
+
+            await using (var isolationTransaction = await connection.BeginTransactionAsync())
+            {
+                await using (var roleCommand = new NpgsqlCommand(
+                    "SET LOCAL ROLE portal_reservation_runtime_test", connection, isolationTransaction))
+                    await roleCommand.ExecuteNonQueryAsync();
+                await using (var tenantCommand = new NpgsqlCommand(
+                    "SELECT set_config('portal.tenant_id', @tenant, true)", connection, isolationTransaction))
+                {
+                    tenantCommand.Parameters.AddWithValue("tenant", tenantId.ToString());
+                    await tenantCommand.ExecuteNonQueryAsync();
+                }
+                await using (var visibleCommand = new NpgsqlCommand(
+                    "SELECT count(*) FROM portal.reservation_notification_outbox WHERE tenant_id = @tenant",
+                    connection, isolationTransaction))
+                {
+                    visibleCommand.Parameters.AddWithValue("tenant", tenantId);
+                    Assert.Equal(3, Convert.ToInt32(await visibleCommand.ExecuteScalarAsync()));
+                }
+                await using (var otherTenantCommand = new NpgsqlCommand(
+                    "SELECT set_config('portal.tenant_id', @tenant, true)", connection, isolationTransaction))
+                {
+                    otherTenantCommand.Parameters.AddWithValue("tenant", Guid.NewGuid().ToString());
+                    await otherTenantCommand.ExecuteNonQueryAsync();
+                }
+                await using (var hiddenCommand = new NpgsqlCommand(
+                    "SELECT count(*) FROM portal.reservation_notification_outbox WHERE tenant_id = @tenant",
+                    connection, isolationTransaction))
+                {
+                    hiddenCommand.Parameters.AddWithValue("tenant", tenantId);
+                    Assert.Equal(0, Convert.ToInt32(await hiddenCommand.ExecuteScalarAsync()));
+                }
+                await isolationTransaction.RollbackAsync();
+            }
+
             var outboxStore = new PortalReservationOutboxStore(configuration);
             var claimed = await outboxStore.ClaimBatchAsync(tenantId, 10, CancellationToken.None);
             Assert.Equal(3, claimed.Count);
@@ -257,7 +310,7 @@ public sealed class ReservationStoreConcurrencyTests
             Path.Combine("database", "postgresql", "009_reservation_notification_leases.sql"));
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync();
-        foreach (var migrationPath in new[] { reservationMigrationPath, outboxMigrationPath, leaseMigrationPath })
+        foreach (var migrationPath in new[] { reservationMigrationPath, outboxMigrationPath, leaseMigrationPath, expiredLeaseIndexMigrationPath })
         {
             await using var migration = new NpgsqlCommand(
                 await File.ReadAllTextAsync(migrationPath), connection);
