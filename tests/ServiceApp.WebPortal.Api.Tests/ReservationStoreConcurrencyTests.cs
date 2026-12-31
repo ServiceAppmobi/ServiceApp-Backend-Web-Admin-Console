@@ -159,6 +159,17 @@ public sealed class ReservationStoreConcurrencyTests
             Assert.Equal(
                 "reservation.created,reservation.approved,reservation.cancelled",
                 (string?)await eventTypesCommand.ExecuteScalarAsync());
+
+            await using var createdPayloadCommand = new NpgsqlCommand(
+                "SELECT payload::text FROM portal.reservation_notification_outbox WHERE tenant_id = @tenant AND event_type = 'reservation.created'",
+                connection);
+            createdPayloadCommand.Parameters.AddWithValue("tenant", tenantId);
+            using var createdPayload = JsonDocument.Parse(
+                (string)(await createdPayloadCommand.ExecuteScalarAsync()
+                    ?? throw new InvalidOperationException("The created event payload is missing.")));
+            Assert.Equal(
+                "reservation.created",
+                createdPayload.RootElement.GetProperty("eventType").GetString());
         }
         finally
         {
