@@ -971,6 +971,136 @@ public sealed class PortalReservationStore(IConfiguration configuration)
     }
 
 
+    public async Task<object> GetAvailabilityCalendarAsync(
+        Guid tenantId, Guid communityId, string moduleKey,
+        DateTimeOffset from, DateTimeOffset to, int page, int pageSize, CancellationToken ct)
+    {
+        if (!ReservationModuleCatalog.TryGet(moduleKey, out _) ||
+            to <= from || to - from > TimeSpan.FromDays(93) ||
+            page < 1 || page > 10000 || pageSize < 1 || pageSize > 500)
+            throw new ArgumentException("A valid module and calendar range of no more than 93 days are required.");
+
+        await using var connection = await OpenAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(
+            System.Data.IsolationLevel.RepeatableRead, ct);
+        await SetTenantContextAsync(connection, transaction, tenantId, ct);
+
+        var resources = new List<object>();
+        const string resourcesSql = """
+            SELECT r.id, r.name, r.description, r.capacity, r.is_exclusive,
+                   r.is_active, r.attributes,
+                   p.slot_duration_minutes, p.maximum_reservation_minutes,
+                   p.turnover_buffer_minutes, p.maximum_party_size, p.module_options
+            FROM portal.reservation_resources r
+            JOIN portal.reservation_resource_policies p
+              ON p.tenant_id = r.tenant_id AND p.resource_id = r.id
+            JOIN portal.reservation_module_settings m
+              ON m.tenant_id = r.tenant_id AND m.id = r.module_settings_id
+            WHERE r.tenant_id = @tenant AND r.community_crm_id = @community
+              AND r.module_key = @module AND m.is_enabled = true
+            ORDER BY r.name
+            """;
+        await using (var command = new NpgsqlCommand(resourcesSql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("community", communityId);
+            command.Parameters.AddWithValue("module", moduleKey);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                resources.Add(new
+                {
+                    id = reader.GetGuid(0),
+                    name = reader.GetString(1),
+                    description = reader.IsDBNull(2) ? null : reader.GetString(2),
+                    capacity = reader.GetInt32(3),
+                    exclusive = reader.GetBoolean(4),
+                    active = reader.GetBoolean(5),
+                    attributes = ReadJsonElement(reader, 6),
+                    slotDurationMinutes = reader.GetInt32(7),
+                    maximumReservationMinutes = reader.GetInt32(8),
+                    turnoverBufferMinutes = reader.GetInt32(9),
+                    maximumPartySize = reader.GetInt32(10),
+                    moduleOptions = ReadJsonElement(reader, 11)
+                });
+        }
+
+        var reservations = new List<object>();
+        const string reservationsSql = """
+            SELECT id, resource_id, module_key, starts_at, ends_at, status, party_size,
+                   details, requested_by_crm_contact_id, created_at
+            FROM portal.reservations
+            WHERE tenant_id = @tenant AND community_crm_id = @community
+              AND module_key = @module
+              AND starts_at < @to AND ends_at > @from
+            ORDER BY starts_at
+            LIMIT @limit OFFSET @offset
+            """;
+        await using (var command = new NpgsqlCommand(reservationsSql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("community", communityId);
+            command.Parameters.AddWithValue("module", moduleKey);
+            command.Parameters.AddWithValue("from", from);
+            command.Parameters.AddWithValue("to", to);
+            command.Parameters.AddWithValue("limit", pageSize);
+            command.Parameters.AddWithValue("offset", (page - 1) * pageSize);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                reservations.Add(new
+                {
+                    id = reader.GetGuid(0),
+                    resourceId = reader.GetGuid(1),
+                    moduleKey = reader.GetString(2),
+                    startsAt = reader.GetFieldValue<DateTimeOffset>(3),
+                    endsAt = reader.GetFieldValue<DateTimeOffset>(4),
+                    status = reader.GetString(5),
+                    partySize = reader.GetInt32(6),
+                    details = ReadJsonElement(reader, 7),
+                    requestedByCrmContactId = reader.GetGuid(8),
+                    createdAt = reader.GetFieldValue<DateTimeOffset>(9)
+                });
+        }
+
+        var blocks = new List<object>();
+        const string blocksSql = """
+            SELECT b.id, b.resource_id, b.starts_at, b.ends_at, b.reason,
+                   b.created_by_subject, b.created_at
+            FROM portal.reservation_availability_blocks b
+            JOIN portal.reservation_resources r
+              ON r.tenant_id = b.tenant_id AND r.id = b.resource_id
+            WHERE b.tenant_id = @tenant AND b.community_crm_id = @community
+              AND r.module_key = @module
+              AND b.starts_at < @to AND b.ends_at > @from
+            ORDER BY b.starts_at
+            LIMIT @limit OFFSET @offset
+            """;
+        await using (var command = new NpgsqlCommand(blocksSql, connection, transaction))
+        {
+            command.Parameters.AddWithValue("tenant", tenantId);
+            command.Parameters.AddWithValue("community", communityId);
+            command.Parameters.AddWithValue("module", moduleKey);
+            command.Parameters.AddWithValue("from", from);
+            command.Parameters.AddWithValue("to", to);
+            command.Parameters.AddWithValue("limit", pageSize);
+            command.Parameters.AddWithValue("offset", (page - 1) * pageSize);
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                blocks.Add(new
+                {
+                    id = reader.GetGuid(0),
+                    resourceId = reader.GetGuid(1),
+                    startsAt = reader.GetFieldValue<DateTimeOffset>(2),
+                    endsAt = reader.GetFieldValue<DateTimeOffset>(3),
+                    reason = reader.GetString(4),
+                    createdBy = reader.GetString(5),
+                    createdAt = reader.GetFieldValue<DateTimeOffset>(6)
+                });
+        }
+
+        await transaction.CommitAsync(ct);
+        return new { resources, reservations, blocks };
+    }
+
     public async Task<IReadOnlyList<object>> GetAvailabilityBlocksAsync(
         Guid tenantId, Guid communityId, string moduleKey,
         DateTimeOffset from, DateTimeOffset to, int page, int pageSize, CancellationToken ct)
