@@ -1153,5 +1153,39 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         command.Parameters.AddWithValue("next", (object?)next ?? DBNull.Value);
         command.Parameters.AddWithValue("reason", (object?)reason ?? DBNull.Value);
         await command.ExecuteNonQueryAsync(ct);
+
+        // Persist the notification event in the same transaction as the lifecycle audit.
+        // A separate approved worker/provider will deliver it; API requests never send
+        // email or SMS inline and therefore cannot report a false delivery success.
+        var eventType = action switch
+        {
+            "created" => "reservation.created",
+            "rescheduled" => "reservation.rescheduled",
+            "approved" => "reservation.approved",
+            "rejected" => "reservation.rejected",
+            "cancelled" => "reservation.cancelled",
+            "completed" => "reservation.completed",
+            _ => "reservation.updated"
+        };
+        var payload = JsonSerializer.Serialize(new
+        {
+            reservationId,
+            eventType,
+            previousStatus = previous,
+            newStatus = next,
+            reason
+        });
+        const string outboxSql = """
+            INSERT INTO portal.reservation_notification_outbox
+              (id, tenant_id, reservation_id, event_type, payload)
+            VALUES (@id, @tenant, @reservation, @eventType, @payload::jsonb)
+            """;
+        await using var outbox = new NpgsqlCommand(outboxSql, connection, transaction);
+        outbox.Parameters.AddWithValue("id", Guid.NewGuid());
+        outbox.Parameters.AddWithValue("tenant", tenantId);
+        outbox.Parameters.AddWithValue("reservation", reservationId);
+        outbox.Parameters.AddWithValue("eventType", eventType);
+        outbox.Parameters.AddWithValue("payload", payload);
+        await outbox.ExecuteNonQueryAsync(ct);
     }
 }
