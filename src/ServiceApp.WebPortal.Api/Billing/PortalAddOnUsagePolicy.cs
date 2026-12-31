@@ -1,6 +1,6 @@
 namespace ServiceApp.WebPortal.Api.Billing;
 
-public sealed record PortalBundleUsage(int IncludedQuantity, int ConsumedQuantity, int RemainingQuantity, int OverageQuantity);
+public sealed record PortalBundleUsage(int BundleQuantity, int IncludedConsumedQuantity, int RemainingQuantity, int OverageQuantity);
 
 public sealed record PortalStorageUsage(
     long UsedBytes,
