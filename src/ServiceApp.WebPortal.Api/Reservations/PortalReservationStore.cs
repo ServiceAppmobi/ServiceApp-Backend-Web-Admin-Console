@@ -1161,10 +1161,10 @@ public sealed class PortalReservationStore(IConfiguration configuration)
         {
             "created" => "reservation.created",
             "rescheduled" => "reservation.rescheduled",
-            "approved" => "reservation.approved",
-            "rejected" => "reservation.rejected",
-            "cancelled" => "reservation.cancelled",
-            "completed" => "reservation.completed",
+            "approve" => "reservation.approved",
+            "reject" => "reservation.rejected",
+            "cancel" => "reservation.cancelled",
+            "complete" => "reservation.completed",
             _ => "reservation.updated"
         };
         var payload = JsonSerializer.Serialize(new
