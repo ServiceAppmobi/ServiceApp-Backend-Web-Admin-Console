@@ -39,9 +39,9 @@ public sealed class PortalUsageBillingPolicyTests
     }
 
     [Fact]
-    public void Does_not_bill_system_inapp()
+    public void Bills_confirmed_system_inapp_under_the_same_prepaid_bundle_model()
     {
-        Assert.Null(_policy.Evaluate(Candidate(
+        Assert.NotNull(_policy.Evaluate(Candidate(
             PortalUsageKind.ManualInAppDelivery, PortalUsageSource.System, PortalDeliveryStatus.Delivered)));
     }
 
