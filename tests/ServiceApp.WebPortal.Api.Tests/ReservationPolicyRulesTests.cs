@@ -5,6 +5,21 @@ namespace ServiceApp.WebPortal.Api.Tests;
 
 public sealed class ReservationPolicyRulesTests
 {
+    [Fact]
+    public void Catalog_contains_pool_gym_and_all_eight_required_reservation_modules()
+    {
+        var expected = new[]
+        {
+            "pool", "gym", "ev_charger", "guest_parking", "spa_sauna",
+            "courts_fields", "community_hall", "grill_garden", "coworking", "work_room"
+        };
+
+        Assert.Equal(expected.Length, ReservationModuleCatalog.All.Count);
+        Assert.Equal(expected, ReservationModuleCatalog.All.Select(x => x.Key));
+        Assert.Equal(expected.Length,
+            ReservationModuleCatalog.All.Select(x => x.Key).Distinct(StringComparer.Ordinal).Count());
+    }
+
     private static ReservationPolicy ValidPolicy(
         int capacity = 1,
         int turnoverBufferMinutes = 0) =>
