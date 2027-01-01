@@ -140,7 +140,7 @@ public sealed class PortalStripeCatalogService(HttpClient http, IConfiguration c
                 : bundles.FirstOrDefault()?.CurrencyCode ?? string.Empty;
 
         var pricingAvailable = plans.Length > 0 || rates.Sms is not null ||
-                               rates.Whatsapp is not null || bundles.Length > 0;
+                               rates.Whatsapp is not null || bundles.Count > 0;
 
         return new PortalStripeWebsiteCatalog(
             country, countryName, flag, currency, pricingAvailable, plans.Length > 0,
