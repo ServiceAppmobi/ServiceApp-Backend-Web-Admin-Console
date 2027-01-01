@@ -65,6 +65,18 @@ public sealed class PortalPricingPolicyTests
     }
 
     [Fact]
+    public void Explicit_country_selection_returns_the_selected_local_currency()
+    {
+        var resolver = new PortalCountryResolver(Config());
+
+        var result = resolver.ResolveSelectedCountry("ES");
+
+        Assert.Equal("ES", result.CountryCode);
+        Assert.Equal("EUR", result.CurrencyCode);
+        Assert.Equal("manual", result.Source);
+    }
+
+    [Fact]
     public void Cost_price_meets_at_least_fifty_percent_margin_and_rounds_up()
     {
         var policy = new PortalCostPricingPolicy();
