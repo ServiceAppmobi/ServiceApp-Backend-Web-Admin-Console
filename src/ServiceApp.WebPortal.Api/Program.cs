@@ -31,6 +31,12 @@ builder.Services.AddHttpClient("TwilioPricing", client =>
     client.Timeout = TimeSpan.FromMinutes(2);
     client.DefaultRequestHeaders.UserAgent.ParseAdd("ServiceApp-PricingSync/1.0");
 });
+builder.Services.AddHttpClient("FxRates", client =>
+{
+    client.BaseAddress = new Uri("https://api.frankfurter.dev/");
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+builder.Services.AddSingleton<PortalCostPricingPolicy>();
 builder.Services.AddSingleton<TwilioSmsPricingSyncService>();
 builder.Services.AddSingleton<PortalPricingCatalogService>();
 builder.Services.AddHostedService<TwilioSmsPricingDailyWorker>();
