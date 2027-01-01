@@ -26,6 +26,13 @@ builder.Services.AddHttpClient<PortalStripeCatalogService>(client =>
 {
     client.BaseAddress = new Uri("https://api.stripe.com/");
 });
+builder.Services.AddHttpClient("TwilioPricing", client =>
+{
+    client.Timeout = TimeSpan.FromMinutes(2);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("ServiceApp-PricingSync/1.0");
+});
+builder.Services.AddSingleton<TwilioSmsPricingSyncService>();
+builder.Services.AddHostedService<TwilioSmsPricingDailyWorker>();
 
 var app = builder.Build();
 
