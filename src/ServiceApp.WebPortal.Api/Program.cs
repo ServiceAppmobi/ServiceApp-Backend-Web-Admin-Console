@@ -22,7 +22,6 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddHealthChecks();
 builder.Services.AddSingleton<PortalCountryResolver>();
-builder.Services.AddSingleton<PortalPricingCatalogService>();
 builder.Services.AddHttpClient<PortalStripeCatalogService>(client =>
 {
     client.BaseAddress = new Uri("https://api.stripe.com/");
@@ -44,34 +43,6 @@ app.MapGet("/pricing/country", (HttpContext context, PortalCountryResolver resol
     Results.Ok(resolver.Resolve(context))).AllowAnonymous();
 app.MapGet("/api/pricing/country", (HttpContext context, PortalCountryResolver resolver) =>
     Results.Ok(resolver.Resolve(context))).AllowAnonymous();
-
-Func<HttpContext, PortalCountryResolver, PortalPricingCatalogService, CancellationToken, Task<IResult>> localizedCatalogHandler =
-    async (context, resolver, catalog, ct) =>
-    {
-        try
-        {
-            var country = resolver.Resolve(context);
-            var published = await catalog.GetPublishedCatalogAsync(country.CountryCode, ct);
-            if (published is null)
-                return Results.NotFound(new
-                {
-                    error = "No approved local price catalog is published for this country.",
-                    country.CountryCode,
-                    country.CurrencyCode
-                });
-            return Results.Ok(published);
-        }
-        catch (InvalidOperationException)
-        {
-            return Results.Problem("The central Portal price catalog is not configured.", statusCode: StatusCodes.Status503ServiceUnavailable);
-        }
-        catch (Npgsql.NpgsqlException)
-        {
-            return Results.Problem("The central Portal price catalog is temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
-        }
-    };
-app.MapGet("/pricing/catalog", localizedCatalogHandler).AllowAnonymous();
-app.MapGet("/api/pricing/catalog", localizedCatalogHandler).AllowAnonymous();
 
 app.MapPost("/pricing/country", (PortalCountrySelectionRequest request, HttpContext context, PortalCountryResolver resolver) =>
 {
@@ -107,12 +78,19 @@ app.MapPost("/api/pricing/country", (PortalCountrySelectionRequest request, Http
 }).AllowAnonymous();
 
 
-Func<PortalStripeCatalogService, CancellationToken, Task<IResult>> catalogHandler =
-    async (catalog, ct) =>
+Func<HttpContext, PortalCountryResolver, PortalStripeCatalogService, CancellationToken, Task<IResult>> catalogHandler =
+    async (context, resolver, catalog, ct) =>
     {
         try
         {
-            return Results.Ok(new { source = "stripe_live", prices = await catalog.GetCatalogAsync(ct) });
+            var country = resolver.Resolve(context, context.Request.Query["countryCode"].FirstOrDefault());
+            if (country.CountryCode == "ZZ")
+                return Results.BadRequest(new { error = "Country could not be detected. Select a country to view local prices." });
+            return Results.Ok(await catalog.GetWebsiteCatalogAsync(country.CountryCode, ct));
+        }
+        catch (ArgumentException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
         }
         catch (InvalidOperationException)
         {
@@ -124,12 +102,15 @@ Func<PortalStripeCatalogService, CancellationToken, Task<IResult>> catalogHandle
         }
     };
 
-Func<PortalStripeQuoteRequest, PortalStripeCatalogService, CancellationToken, Task<IResult>> quoteHandler =
-    async (request, catalog, ct) =>
+Func<PortalStripeQuoteRequest, HttpContext, PortalCountryResolver, PortalStripeCatalogService, CancellationToken, Task<IResult>> quoteHandler =
+    async (request, context, resolver, catalog, ct) =>
     {
         try
         {
-            return Results.Ok(await catalog.QuoteAsync(request, ct));
+            var country = resolver.Resolve(context, request.CountryCode);
+            if (country.CountryCode == "ZZ")
+                return Results.BadRequest(new { error = "Country could not be detected. Select a country to calculate local prices." });
+            return Results.Ok(await catalog.QuoteAsync(request with { CountryCode = country.CountryCode }, ct));
         }
         catch (ArgumentException ex)
         {
