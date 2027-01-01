@@ -16,7 +16,6 @@
     ["VE","Venezuela","VES"],["VN","Vietnam","VND"],["ES","Spain","EUR"],["GB","United Kingdom","GBP"]
   ];
   const byCode = new Map(countries.map(x => [x[0], x]));
-  const countryCookiePath = "/";
 
   async function getResolution() {
     try {
@@ -193,9 +192,9 @@
       const detected = await detectCountry();
       code = detected?.code || null;
       if (code && sessionStorage.getItem("serviceapp_country_bootstrap") !== code) {
-        sessionStorage.setItem("serviceapp_country_bootstrap", code);
         try {
           await saveCountry(code);
+          sessionStorage.setItem("serviceapp_country_bootstrap", code);
           window.location.reload();
           return;
         } catch (_) {}
