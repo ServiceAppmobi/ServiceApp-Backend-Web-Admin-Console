@@ -63,8 +63,13 @@ CREATE TABLE IF NOT EXISTS portal.service_price_catalog
     id uuid PRIMARY KEY,
     country_code char(2) NOT NULL,
     service_code varchar(60) NOT NULL,
+    display_name varchar(160) NOT NULL,
     rate_category varchar(60) NOT NULL DEFAULT '',
+    billing_unit varchar(32) NOT NULL,
     currency_code char(3) NOT NULL,
+    stripe_product_id varchar(80),
+    stripe_price_id varchar(80),
+    cost_completeness_status varchar(20) NOT NULL DEFAULT 'incomplete',
     provider_cost numeric(20,8) NOT NULL,
     carrier_cost numeric(20,8) NOT NULL DEFAULT 0,
     allocated_fixed_cost numeric(20,8) NOT NULL DEFAULT 0,
@@ -97,9 +102,13 @@ CREATE TABLE IF NOT EXISTS portal.service_price_catalog
     CONSTRAINT ck_service_price_status CHECK (
         pricing_status IN ('draft', 'approved', 'published', 'disabled')
     ),
+    CONSTRAINT ck_service_price_cost_completeness CHECK (
+        cost_completeness_status IN ('incomplete', 'complete', 'verified')
+    ),
     CONSTRAINT ck_service_price_published_guard CHECK (
         pricing_status <> 'published' OR
-        (selling_price IS NOT NULL AND selling_price > 0 AND
+        (cost_completeness_status = 'verified' AND approved_at IS NOT NULL AND published_at IS NOT NULL AND
+         stripe_price_id IS NOT NULL AND selling_price IS NOT NULL AND selling_price > 0 AND
          selling_price >= (provider_cost + carrier_cost + allocated_fixed_cost + other_variable_cost) * fx_rate AND
          ((selling_price - (provider_cost + carrier_cost + allocated_fixed_cost + other_variable_cost) * fx_rate) / selling_price) >= 0.50)
     ),
@@ -110,6 +119,9 @@ CREATE TABLE IF NOT EXISTS portal.service_price_catalog
 
 CREATE INDEX IF NOT EXISTS ix_service_price_active_country
     ON portal.service_price_catalog (country_code, service_code, pricing_status, effective_from DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_service_price_stripe_price
+    ON portal.service_price_catalog (stripe_price_id)
+    WHERE stripe_price_id IS NOT NULL;
 
 COMMENT ON TABLE portal.provider_pricing_sync_runs IS
     'Immutable audit of daily public/provider pricing imports. Failed imports never replace a successful snapshot.';
