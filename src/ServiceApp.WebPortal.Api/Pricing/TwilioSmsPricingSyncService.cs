@@ -154,7 +154,8 @@ public sealed class TwilioSmsPricingSyncService(
                     var candidate = pricingPolicy.Calculate(localCurrency,
                         [new ProviderCostComponent("twilio_sms_base", localCost, localCurrency)],
                         margin, MinorUnits(localCurrency));
-                    var category = $"outbound:{row.NumberType ?? "all"}:{row.Mcc ?? "na"}:{row.Mnc ?? "na"}";
+                    var carrier = new string((row.CarrierName ?? "all").ToLowerInvariant().Where(char.IsAsciiLetterOrDigit).Take(12).ToArray());
+                    var category = $"outbound:{row.NumberType ?? "all"}:{carrier}:{row.Mcc ?? "na"}:{row.Mnc ?? "na"}";
 
                     await using var price = new NpgsqlCommand("""
                         INSERT INTO portal.service_price_catalog
