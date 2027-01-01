@@ -57,8 +57,7 @@ app.MapPost("/pricing/country", (PortalCountrySelectionRequest request, HttpCont
         HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax,
         IsEssential = true, Path = "/", MaxAge = TimeSpan.FromDays(365)
     });
-    var resolved = resolver.Resolve(context);
-    return Results.Ok(new PortalCountryResolution(country, resolved.CurrencyCode, "manual"));
+    return Results.Ok(resolver.ResolveSelectedCountry(country));
 }).AllowAnonymous();
 app.MapPost("/api/pricing/country", (PortalCountrySelectionRequest request, HttpContext context, PortalCountryResolver resolver) =>
 {
@@ -73,8 +72,7 @@ app.MapPost("/api/pricing/country", (PortalCountrySelectionRequest request, Http
         HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax,
         IsEssential = true, Path = "/", MaxAge = TimeSpan.FromDays(365)
     });
-    var resolved = resolver.Resolve(context);
-    return Results.Ok(new PortalCountryResolution(country, resolved.CurrencyCode, "manual"));
+    return Results.Ok(resolver.ResolveSelectedCountry(country));
 }).AllowAnonymous();
 
 
