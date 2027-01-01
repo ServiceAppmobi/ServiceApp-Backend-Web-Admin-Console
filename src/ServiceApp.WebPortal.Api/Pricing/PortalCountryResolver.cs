@@ -84,7 +84,7 @@ public sealed class PortalCountryResolver(IConfiguration configuration)
     private static readonly IReadOnlyDictionary<string, string> CountryCurrencyMap =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["ES"] = "EUR", ["IE"] = "EUR", ["PT"] = "EUR", ["FR"] = "EUR",
+            ["ES"] = "EUR", ["IE"] = "EUR", ["PT"] = "EUR", ["PL"] = "PLN", ["FR"] = "EUR",
             ["DE"] = "EUR", ["IT"] = "EUR", ["NL"] = "EUR", ["BE"] = "EUR",
             ["AT"] = "EUR", ["FI"] = "EUR", ["GR"] = "EUR", ["BR"] = "BRL",
             ["MX"] = "MXN", ["US"] = "USD", ["GB"] = "GBP", ["CA"] = "CAD",
