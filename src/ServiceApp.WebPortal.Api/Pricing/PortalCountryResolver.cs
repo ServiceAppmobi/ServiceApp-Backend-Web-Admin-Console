@@ -47,6 +47,14 @@ public sealed class PortalCountryResolver(IConfiguration configuration)
             : Build(_defaultCountry, "default");
     }
 
+    public PortalCountryResolution ResolveSelectedCountry(string countryCode)
+    {
+        var normalized = NormalizeCountry(countryCode);
+        if (normalized is null)
+            throw new ArgumentException("A valid two-letter ISO country code is required.", nameof(countryCode));
+        return Build(normalized, "manual");
+    }
+
     public static string? NormalizeCountry(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
