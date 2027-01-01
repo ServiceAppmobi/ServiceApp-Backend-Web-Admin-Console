@@ -47,6 +47,27 @@ public sealed class PortalStripeCatalogServiceTests
     }
 
     [Fact]
+    public async Task Builds_country_filtered_website_catalog_with_local_overage_and_prepaid_bundle_prices()
+    {
+        var service = CreateService(new StripeStubHandler("acct_1Kr8f3FIDTk8pH4C"));
+
+        var catalog = await service.GetWebsiteCatalogAsync("BR");
+
+        Assert.Equal("BR", catalog.CountryCode);
+        Assert.Equal("BRL", catalog.Currency);
+        Assert.True(catalog.PricingAvailable);
+        Assert.True(catalog.SubscriptionPricingAvailable);
+        Assert.Single(catalog.Plans);
+        Assert.Equal(2.90m, catalog.Plans[0].PricePerUnitBrl);
+        Assert.Equal(145m, catalog.Plans[0].MinimumMonthlyBrl);
+        Assert.Equal(0.19m, catalog.ChannelRates.Sms!.OverageRateBrl);
+        var bundle = Assert.Single(catalog.ChannelBundles);
+        Assert.Equal("sms", bundle.Channel);
+        Assert.Equal(200, bundle.PackageSize);
+        Assert.Equal(6.16m, bundle.PriceAmount);
+    }
+
+    [Fact]
     public async Task Refuses_a_stripe_key_for_any_account_other_than_hexagon_dsd()
     {
         var service = CreateService(new StripeStubHandler("acct_wrong"));
@@ -99,6 +120,24 @@ public sealed class PortalStripeCatalogServiceTests
               "product": { "id": "prod_us", "metadata": {
                 "product_family": "portal_manager_subscription", "country_code": "US",
                 "country_name": "United States", "country_flag": "🇺🇸", "currency": "usd", "plan": "basic"
+              }}
+            },
+            {
+              "id": "price_br_sms_overage", "active": true, "lookup_key": "br_sms_overage",
+              "unit_amount_decimal": "19.0000", "currency": "brl",
+              "metadata": { "billing_basis": "overage_per_unit", "country_code": "BR", "currency": "BRL", "product_family": "portal_manager_sms" },
+              "product": { "id": "prod_br_sms", "name": "Brazil SMS overage", "metadata": {
+                "product_family": "portal_manager_sms", "country_code": "BR", "country_name": "Brazil",
+                "country_flag": "🇧🇷", "currency": "BRL", "package_size": "200"
+              }}
+            },
+            {
+              "id": "price_br_sms_bundle", "active": true, "lookup_key": "br_sms_200_monthly",
+              "unit_amount": 616, "currency": "brl", "recurring": { "interval": "month" },
+              "metadata": { "billing_basis": "prepaid_monthly_bundle", "country_code": "BR", "package_size": "200" },
+              "product": { "id": "prod_br_sms", "name": "Brazil SMS 200", "metadata": {
+                "product_family": "portal_manager_sms", "country_code": "BR", "country_name": "Brazil",
+                "country_flag": "🇧🇷", "currency": "BRL", "package_size": "200"
               }}
             },
             {
