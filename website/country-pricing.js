@@ -25,8 +25,7 @@
     return null;
   }
 
-  async function detectCountry() {
-    const resolution = await getResolution();
+  async function detectCountry(resolution) {
     if (resolution && resolution.countryCode && resolution.countryCode !== "ZZ" && byCode.has(resolution.countryCode))
       return { code: resolution.countryCode, source: resolution.source || "server" };
 
@@ -182,14 +181,29 @@
     renderChannelBundles(catalog);
   }
 
+  async function waitForPricingRoot() {
+    const existing = document.querySelector("#planos");
+    if (existing) return existing;
+    return new Promise(resolve => {
+      const observer = new MutationObserver(() => {
+        const root = document.querySelector("#planos");
+        if (root) { observer.disconnect(); resolve(root); }
+      });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+      setTimeout(() => { observer.disconnect(); resolve(null); }, 10000);
+    });
+  }
+
   async function start() {
+    const root = await waitForPricingRoot();
+    if (!root) return;
     const resolution = await getResolution();
     let code = resolution && resolution.countryCode && byCode.has(resolution.countryCode)
       ? resolution.countryCode
       : null;
 
     if (!code) {
-      const detected = await detectCountry();
+      const detected = await detectCountry(resolution);
       code = detected?.code || null;
       if (code && sessionStorage.getItem("serviceapp_country_bootstrap") !== code) {
         try {
