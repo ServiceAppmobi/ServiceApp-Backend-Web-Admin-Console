@@ -48,7 +48,7 @@ public sealed class PortalPricingCatalogService(IConfiguration configuration)
               AND v.effective_at <= now()
               AND i.is_enabled = true
               AND i.country_code = @country
-            ORDER BY v.effective_at DESC, i.service_code
+            ORDER BY v.effective_at DESC, v.created_at DESC, v.catalog_version DESC, i.service_code
             """, connection);
         command.Parameters.AddWithValue("country", countryCode);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -62,7 +62,7 @@ public sealed class PortalPricingCatalogService(IConfiguration configuration)
             if (version is not null && !string.Equals(version, rowVersion, StringComparison.Ordinal))
                 break;
             version ??= rowVersion;
-            effectiveAt = reader.GetFieldValue<DateTimeOffset>(1);
+            effectiveAt = new DateTimeOffset(DateTime.SpecifyKind(reader.GetDateTime(1), DateTimeKind.Utc));
             var rowCurrency = reader.GetString(4).Trim();
             if (currency is not null && !string.Equals(currency, rowCurrency, StringComparison.Ordinal))
                 throw new InvalidOperationException("A published country catalog contains mixed currencies.");
