@@ -53,6 +53,8 @@ public sealed class PortalStripeCatalogServiceTests
 
         var catalog = await service.GetWebsiteCatalogAsync("BR");
 
+        Assert.Equal("stripe_live", catalog.Source);
+        Assert.Equal(2, catalog.Prices.Count);
         Assert.Equal("BR", catalog.CountryCode);
         Assert.Equal("BRL", catalog.Currency);
         Assert.True(catalog.PricingAvailable);
