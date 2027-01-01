@@ -1,7 +1,5 @@
-name: Daily Twilio provider pricing import
+name: Supplemental Twilio account-specific pricing import (manual)
 on:
-  schedule:
-    - cron: "20 6 * * *"
   workflow_dispatch:
 permissions:
   contents: read
