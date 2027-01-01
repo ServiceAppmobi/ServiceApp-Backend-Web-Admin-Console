@@ -58,6 +58,26 @@ CREATE INDEX IF NOT EXISTS ix_provider_rate_country_service
     ON portal.provider_rate_snapshot_items
        (country_code, service_code, rate_type, number_type, captured_at DESC);
 
+CREATE TABLE IF NOT EXISTS portal.provider_fx_rate_snapshots
+(
+    id uuid PRIMARY KEY,
+    provider_code varchar(40) NOT NULL,
+    base_currency char(3) NOT NULL,
+    quote_currency char(3) NOT NULL,
+    rate numeric(24,12) NOT NULL,
+    rate_date date NOT NULL,
+    fetched_at timestamptz NOT NULL DEFAULT now(),
+    source_uri text NOT NULL,
+    CONSTRAINT ck_provider_fx_currency CHECK (
+        base_currency = upper(base_currency) AND quote_currency = upper(quote_currency)
+    ),
+    CONSTRAINT ck_provider_fx_rate CHECK (rate > 0),
+    CONSTRAINT uq_provider_fx_rate UNIQUE (provider_code, base_currency, quote_currency, rate_date)
+);
+
+CREATE INDEX IF NOT EXISTS ix_provider_fx_latest
+    ON portal.provider_fx_rate_snapshots (base_currency, quote_currency, rate_date DESC);
+
 CREATE TABLE IF NOT EXISTS portal.service_price_catalog
 (
     id uuid PRIMARY KEY,
@@ -67,6 +87,8 @@ CREATE TABLE IF NOT EXISTS portal.service_price_catalog
     rate_category varchar(60) NOT NULL DEFAULT '',
     billing_unit varchar(32) NOT NULL,
     currency_code char(3) NOT NULL,
+    provider_currency_code char(3) NOT NULL,
+    fx_rate_date date,
     stripe_product_id varchar(80),
     stripe_price_id varchar(80),
     cost_completeness_status varchar(20) NOT NULL DEFAULT 'incomplete',
@@ -88,7 +110,9 @@ CREATE TABLE IF NOT EXISTS portal.service_price_catalog
     approved_at timestamptz,
     published_at timestamptz,
     CONSTRAINT ck_service_price_country CHECK (country_code = upper(country_code)),
-    CONSTRAINT ck_service_price_currency CHECK (currency_code = upper(currency_code)),
+    CONSTRAINT ck_service_price_currency CHECK (
+        currency_code = upper(currency_code) AND provider_currency_code = upper(provider_currency_code)
+    ),
     CONSTRAINT ck_service_price_costs CHECK (
         provider_cost >= 0 AND carrier_cost >= 0 AND
         allocated_fixed_cost >= 0 AND other_variable_cost >= 0 AND fx_rate > 0
