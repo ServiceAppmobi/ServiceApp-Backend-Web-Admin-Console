@@ -12,9 +12,9 @@ public sealed record PortalCountryResolution(string CountryCode, string Currency
 public sealed class PortalCountryResolver(IConfiguration configuration)
 {
     public const string CountryCookieName = "serviceapp_country";
-    private readonly string _defaultCountry = NormalizeCountry(configuration["Pricing:DefaultCountry"]) ?? "IE";
+    private readonly string _defaultCountry = NormalizeCountry(configuration["Pricing:DefaultCountry"]) ?? "ZZ";
 
-    public PortalCountryResolution Resolve(HttpContext context)
+    public PortalCountryResolution Resolve(HttpContext context, string? explicitCountryCode = null)
     {
         ArgumentNullException.ThrowIfNull(context);
 
@@ -31,6 +31,10 @@ public sealed class PortalCountryResolver(IConfiguration configuration)
             if (manualCountry is not null)
                 return Build(manualCountry, "manual");
         }
+
+        var explicitCountry = NormalizeCountry(explicitCountryCode);
+        if (explicitCountry is not null)
+            return Build(explicitCountry, "explicit");
 
         // CloudFront must explicitly forward this managed viewer-country header.
         // Do not accept arbitrary X-Country / query-string values as geolocation.
@@ -56,7 +60,7 @@ public sealed class PortalCountryResolver(IConfiguration configuration)
     {
         var configuredCurrency = configuration[$"Pricing:CountryCurrencies:{country}"];
         var currency = NormalizeCurrency(configuredCurrency) ?? CountryCurrencyMap.GetValueOrDefault(country) ??
-            NormalizeCurrency(configuration["Pricing:DefaultCurrency"]) ?? "USD";
+            NormalizeCurrency(configuration["Pricing:DefaultCurrency"]) ?? string.Empty;
         return new PortalCountryResolution(country, currency, source);
     }
 
