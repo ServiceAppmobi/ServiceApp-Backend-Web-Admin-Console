@@ -50,7 +50,7 @@ foreach (var country in countries)
     if (countryRows.Count == 0)
         throw new InvalidDataException($"Twilio returned no SMS rates for {country}; snapshot rejected.");
     rows.AddRange(countryRows);
-    payloads.Add(new CountryPayload(country, currency, doc.RootElement.GetRawText(), countryRows));
+    payloads.Add(new CountryPayload(Guid.NewGuid(), country, currency, doc.RootElement.GetRawText(), countryRows));
 }
 
 await using var dataSource = NpgsqlDataSource.Create(connectionString);
@@ -65,7 +65,7 @@ foreach (var payload in payloads)
           @uri,@payload::jsonb,true)
         """, connection, transaction))
     {
-        insertSnapshot.Parameters.AddWithValue("id", snapshotId);
+        insertSnapshot.Parameters.AddWithValue("id", payload.SnapshotId);
         insertSnapshot.Parameters.AddWithValue("country", payload.Country);
         insertSnapshot.Parameters.AddWithValue("currency", payload.Currency);
         insertSnapshot.Parameters.AddWithValue("fetched", fetchedAt);
@@ -84,7 +84,7 @@ foreach (var payload in payloads)
                     @type,@base,@current,@currency,@fetched)
             """, connection, transaction);
         insertRate.Parameters.AddWithValue("id", Guid.NewGuid());
-        insertRate.Parameters.AddWithValue("snapshot", snapshotId);
+        insertRate.Parameters.AddWithValue("snapshot", payload.SnapshotId);
         insertRate.Parameters.AddWithValue("country", rate.Country);
         insertRate.Parameters.AddWithValue("carrier", rate.Carrier);
         insertRate.Parameters.AddWithValue("mcc", rate.Mcc);
@@ -138,4 +138,4 @@ static string? GetString(JsonElement element, string property)
 
 sealed record RateRow(string Country, string Carrier, string Mcc, string Mnc, string Direction,
     string NumberType, decimal BasePrice, decimal CurrentPrice, string Currency);
-sealed record CountryPayload(string Country, string Currency, string RawJson, List<RateRow> Rates);
+sealed record CountryPayload(Guid SnapshotId, string Country, string Currency, string RawJson, List<RateRow> Rates);
