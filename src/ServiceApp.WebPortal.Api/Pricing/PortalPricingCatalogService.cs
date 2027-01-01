@@ -31,6 +31,7 @@ public sealed class PortalPricingCatalogService(IConfiguration configuration)
         string countryCode, CancellationToken cancellationToken = default)
     {
         var connectionString = configuration["PortalPricing:DatabaseConnectionString"] ??
+                               configuration["PORTAL_DB_CONNECTION"] ??
                                configuration["PORTAL_PRICING_DB_CONNECTION"];
         if (string.IsNullOrWhiteSpace(connectionString))
             throw new InvalidOperationException("Portal pricing database is not configured.");
