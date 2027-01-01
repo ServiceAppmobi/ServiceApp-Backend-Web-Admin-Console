@@ -22,6 +22,7 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddHealthChecks();
 builder.Services.AddSingleton<PortalCountryResolver>();
+builder.Services.AddSingleton<PortalPricingCatalogService>();
 builder.Services.AddHttpClient<PortalStripeCatalogService>(client =>
 {
     client.BaseAddress = new Uri("https://api.stripe.com/");
@@ -43,6 +44,34 @@ app.MapGet("/pricing/country", (HttpContext context, PortalCountryResolver resol
     Results.Ok(resolver.Resolve(context))).AllowAnonymous();
 app.MapGet("/api/pricing/country", (HttpContext context, PortalCountryResolver resolver) =>
     Results.Ok(resolver.Resolve(context))).AllowAnonymous();
+
+Func<HttpContext, PortalCountryResolver, PortalPricingCatalogService, CancellationToken, Task<IResult>> localizedCatalogHandler =
+    async (context, resolver, catalog, ct) =>
+    {
+        try
+        {
+            var country = resolver.Resolve(context);
+            var published = await catalog.GetPublishedCatalogAsync(country.CountryCode, ct);
+            if (published is null)
+                return Results.NotFound(new
+                {
+                    error = "No approved local price catalog is published for this country.",
+                    country.CountryCode,
+                    country.CurrencyCode
+                });
+            return Results.Ok(published);
+        }
+        catch (InvalidOperationException)
+        {
+            return Results.Problem("The central Portal price catalog is not configured.", statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (Npgsql.NpgsqlException)
+        {
+            return Results.Problem("The central Portal price catalog is temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    };
+app.MapGet("/pricing/catalog", localizedCatalogHandler).AllowAnonymous();
+app.MapGet("/api/pricing/catalog", localizedCatalogHandler).AllowAnonymous();
 
 app.MapPost("/pricing/country", (PortalCountrySelectionRequest request, HttpContext context, PortalCountryResolver resolver) =>
 {
