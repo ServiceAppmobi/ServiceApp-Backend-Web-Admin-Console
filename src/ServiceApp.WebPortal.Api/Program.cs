@@ -32,6 +32,7 @@ builder.Services.AddHttpClient("TwilioPricing", client =>
     client.DefaultRequestHeaders.UserAgent.ParseAdd("ServiceApp-PricingSync/1.0");
 });
 builder.Services.AddSingleton<TwilioSmsPricingSyncService>();
+builder.Services.AddSingleton<PortalPricingCatalogService>();
 builder.Services.AddHostedService<TwilioSmsPricingDailyWorker>();
 
 var app = builder.Build();
@@ -141,6 +142,68 @@ app.MapGet("/billing/catalog", catalogHandler).AllowAnonymous();
 app.MapGet("/api/billing/catalog", catalogHandler).AllowAnonymous();
 app.MapPost("/billing/quote", quoteHandler).AllowAnonymous();
 app.MapPost("/api/billing/quote", quoteHandler).AllowAnonymous();
+
+Func<HttpContext, PortalCountryResolver, PortalPricingCatalogService, CancellationToken, Task<IResult>> pricingCatalogHandler =
+    async (context, resolver, catalog, ct) =>
+    {
+        try
+        {
+            var country = resolver.Resolve(context, context.Request.Query["countryCode"].FirstOrDefault());
+            if (country.CountryCode == "ZZ")
+                return Results.BadRequest(new { error = "Country could not be detected. Select a country to view local prices." });
+            return Results.Ok(new
+            {
+                country.CountryCode,
+                country.CurrencyCode,
+                prices = await catalog.GetPublishedCatalogAsync(country.CountryCode, ct)
+            });
+        }
+        catch (ArgumentException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+        catch (InvalidOperationException)
+        {
+            return Results.Problem("Portal pricing catalogue is not configured.", statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (Npgsql.NpgsqlException)
+        {
+            return Results.Problem("Portal pricing catalogue is temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    };
+
+Func<PortalPricingQuoteRequest, HttpContext, PortalCountryResolver, PortalPricingCatalogService, CancellationToken, Task<IResult>> pricingQuoteHandler =
+    async (request, context, resolver, catalog, ct) =>
+    {
+        try
+        {
+            var country = resolver.Resolve(context, request.CountryCode);
+            if (country.CountryCode == "ZZ")
+                return Results.BadRequest(new { error = "Country could not be detected. Select a country to calculate local prices." });
+            return Results.Ok(await catalog.QuoteAsync(request, country.CountryCode, ct));
+        }
+        catch (ArgumentException ex)
+        {
+            return Results.BadRequest(new { error = ex.Message });
+        }
+        catch (KeyNotFoundException)
+        {
+            return Results.NotFound(new { error = "No approved and published tariff exists for this country and service." });
+        }
+        catch (InvalidOperationException)
+        {
+            return Results.Problem("Portal pricing catalogue is not configured.", statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (Npgsql.NpgsqlException)
+        {
+            return Results.Problem("Portal pricing catalogue is temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    };
+
+app.MapGet("/pricing/catalog", pricingCatalogHandler).AllowAnonymous();
+app.MapGet("/api/pricing/catalog", pricingCatalogHandler).AllowAnonymous();
+app.MapPost("/pricing/quote", pricingQuoteHandler).AllowAnonymous();
+app.MapPost("/api/pricing/quote", pricingQuoteHandler).AllowAnonymous();
 
 app.Run();
 
