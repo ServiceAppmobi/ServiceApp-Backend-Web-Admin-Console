@@ -5,6 +5,8 @@ on:
     paths:
       - "src/**"
       - "tests/**"
+      - "tools/TwilioPricingImporter/**"
+      - "database/postgresql/**"
       - ".github/workflows/build.yml"
   pull_request:
     paths:
@@ -27,3 +29,7 @@ jobs:
         run: dotnet build tests/ServiceApp.WebPortal.Api.Tests/ServiceApp.WebPortal.Api.Tests.csproj --configuration Release --no-restore
       - name: Test
         run: dotnet test tests/ServiceApp.WebPortal.Api.Tests/ServiceApp.WebPortal.Api.Tests.csproj --configuration Release --no-build
+      - name: Restore Twilio pricing importer
+        run: dotnet restore tools/TwilioPricingImporter/TwilioPricingImporter.csproj
+      - name: Build Twilio pricing importer
+        run: dotnet build tools/TwilioPricingImporter/TwilioPricingImporter.csproj --configuration Release --no-restore
