@@ -55,6 +55,12 @@ public sealed class PortalCountryResolver(IConfiguration configuration)
         return Build(normalized, "manual");
     }
 
+    public string? CurrencyCodeForCountry(string countryCode)
+    {
+        var normalized = NormalizeCountry(countryCode);
+        return normalized is null ? null : Build(normalized, "pricing-sync").CurrencyCode;
+    }
+
     public static string? NormalizeCountry(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
