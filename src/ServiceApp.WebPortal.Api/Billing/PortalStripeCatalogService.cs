@@ -60,6 +60,8 @@ public sealed record PortalStripeChannelBundle(
     string Interval);
 
 public sealed record PortalStripeWebsiteCatalog(
+    string Source,
+    IReadOnlyList<PortalStripeCatalogItem> Prices,
     string CountryCode,
     string CountryName,
     string CountryFlag,
@@ -143,6 +145,7 @@ public sealed class PortalStripeCatalogService(HttpClient http, IConfiguration c
                                rates.Whatsapp is not null || bundles.Count > 0;
 
         return new PortalStripeWebsiteCatalog(
+            "stripe_live", BuildSubscriptionCatalog(allPrices),
             country, countryName, flag, currency, pricingAvailable, plans.Length > 0,
             plans, rates, bundles, CatalogVersion);
     }
